@@ -2,9 +2,13 @@ import { useUiText } from "~/i18n/useUiText";
 
 import { Toolbar } from "@base-ui/react/toolbar";
 import { type ProviderInstanceId } from "@t3tools/contracts";
-import { memo } from "react";
+import { useGT } from "gt-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { memo, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { Button } from "../ui/button";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import "./composerV9.css";
 import {
@@ -14,6 +18,75 @@ import {
 } from "../../providerInstances";
 
 export type ModelPickerTabId = ProviderInstanceId | "favorites" | "all";
+
+function ProviderTabPager({ children }: { children: ReactNode }) {
+  const gt = useGT();
+  const rowRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<"fit" | "start" | "middle" | "end">("fit");
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Match the paging controls to the measured tab widths and native scroll position.
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    const viewport = viewportRef.current;
+    const tabs = viewport?.firstElementChild;
+    if (!row || !viewport || !tabs) return;
+
+    const measure = () => {
+      // Compare with the whole row so the arrows never cause their own overflow.
+      if (tabs.scrollWidth <= row.clientWidth) setPosition("fit");
+      else if (viewport.scrollLeft <= 1) setPosition("start");
+      else if (viewport.scrollWidth - viewport.clientWidth - viewport.scrollLeft <= 1)
+        setPosition("end");
+      else setPosition("middle");
+    };
+
+    const stopObserving = observeResize([row, viewport, tabs], measure);
+    viewport.addEventListener("scroll", measure);
+    measure();
+    return () => {
+      stopObserving();
+      viewport.removeEventListener("scroll", measure);
+    };
+  }, []);
+
+  function page(direction: number) {
+    const viewport = viewportRef.current;
+    if (viewport) viewport.scrollBy({ left: direction * viewport.clientWidth });
+  }
+
+  return (
+    <div ref={rowRef} data-v9-mp-tab-row>
+      <div ref={viewportRef} data-v9-mp-tab-viewport>
+        {children}
+      </div>
+      {position !== "fit" && (
+        <>
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            aria-label={gt("Scroll tabs left")}
+            disabled={position === "start"}
+            onClick={() => page(-1)}
+          >
+            <ChevronLeft />
+          </Button>
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            aria-label={gt("Scroll tabs right")}
+            disabled={position === "end"}
+            onClick={() => page(1)}
+          >
+            <ChevronRight />
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}
 
 function describeUnavailableInstance(entry: ProviderInstanceEntry): string {
   const label = entry.displayName;
@@ -48,7 +121,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   const showFavorites = props.showFavorites ?? true;
   const showAll = props.showAll ?? true;
 
-  return (
+  const tabs = (
     <Toolbar.Root
       data-model-picker-sidebar="true"
       data-v9-mp-tabs
@@ -146,4 +219,5 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
       })}
     </Toolbar.Root>
   );
+  return <ProviderTabPager>{tabs}</ProviderTabPager>;
 });
