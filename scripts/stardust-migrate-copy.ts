@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off globalConsoleInEffect:off globalJsonInEffect:off - this operator script validates a path before its Effect runtime starts and reports progress with plain JSON lines.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";

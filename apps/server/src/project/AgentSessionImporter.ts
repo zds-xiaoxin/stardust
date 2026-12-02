@@ -129,24 +129,34 @@ function isStrictHistoryPrefix(
 }
 
 function findImportAppendStart(
-  stored: ReadonlyArray<ComparedImportMessage>,
-  incoming: ReadonlyArray<ComparedImportMessage>,
+  stored: ReadonlyArray<OrchestrationV2ConversationMessage>,
+  incoming: AgentSessionScanner.AgentSessionThread,
 ): number | null {
-  if (isStrictHistoryPrefix(stored, incoming)) return stored.length;
-  if (stored.length === 0 || incoming.length < 2) return null;
-  for (let overlap = Math.min(stored.length, incoming.length - 1); overlap > 0; overlap--) {
-    const tail = stored.slice(stored.length - overlap);
-    const head = incoming.slice(1, 1 + overlap);
-    if (
-      tail.every(
-        (message, index) =>
-          message.role === head[index]?.role && message.text === head[index]?.text,
-      )
-    ) {
-      return overlap + 1;
-    }
+  const messages = incoming.messages;
+  if (incoming.omittedMessageCount === 0) {
+    return isStrictHistoryPrefix(stored, messages) ? stored.length : null;
   }
-  return null;
+
+  const sameMessage = (
+    previous: OrchestrationV2ConversationMessage | undefined,
+    current: AgentSessionScanner.AgentSessionThreadMessage | undefined,
+  ): boolean =>
+    previous !== undefined &&
+    current !== undefined &&
+    previous.role === current.role &&
+    previous.text === current.text &&
+    DateTime.formatIso(previous.createdAt) === current.createdAt;
+
+  // The scan keeps the first user message separately from the recent window.
+  if (!sameMessage(stored[0], messages[0])) return null;
+  let appendStart: number | null = null;
+  for (let overlap = Math.min(stored.length - 1, messages.length - 1); overlap > 0; overlap--) {
+    const tail = stored.slice(-overlap);
+    if (!tail.every((message, index) => sameMessage(message, messages[index + 1]))) continue;
+    if (appendStart !== null) return null;
+    appendStart = overlap + 1;
+  }
+  return appendStart;
 }
 
 function importSourceVersion(source: AgentSessionImportSource): string {
@@ -398,7 +408,7 @@ const make = Effect.gen(function* () {
               if (records.runs.length > 0) {
                 return { _tag: "conflict" } as const;
               }
-              const appendStart = findImportAppendStart(records.messages, thread.messages);
+              const appendStart = findImportAppendStart(records.messages, thread);
               if (appendStart === null) {
                 return { _tag: "conflict" } as const;
               }

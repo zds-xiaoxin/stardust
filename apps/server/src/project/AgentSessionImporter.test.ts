@@ -677,6 +677,7 @@ it.effect("appends only the new tail when the retained window slides past stored
       { role: "user", text: "m4", createdAt: timestamp },
       { role: "assistant", text: "m5", createdAt: timestamp },
     ];
+    continued.thread.omittedMessageCount = 2;
     continued.source.size = 200;
     continued.source.mtimeMs = 3;
 
@@ -691,6 +692,68 @@ it.effect("appends only the new tail when the retained window slides past stored
       ),
     ).toEqual(["m0", "m1", "m2", "m3", "m4", "m5"]);
   }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect.each(["distinct text", "repeated text", "indistinguishable messages"] as const)(
+  "handles a rolling Codex import window with %s",
+  (messagesKind) =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const first = candidate(CODEX_MODEL_SELECTION, "rolling-codex-import");
+      const metadata = JSON.stringify({
+        type: "session_meta",
+        payload: { id: first.source.providerSessionId },
+      });
+      const records = Array.from({ length: 201 }, (_, index) =>
+        JSON.stringify({
+          type: "event_msg",
+          timestamp:
+            messagesKind === "indistinguishable messages"
+              ? timestamp
+              : DateTime.formatIso(DateTime.makeUnsafe(Date.parse(timestamp) + index * 1000)),
+          payload: {
+            type: "user_message",
+            message: messagesKind === "distinct text" ? `Prompt ${index}` : "Continue",
+          },
+        }),
+      );
+      const parse = (count: number) => {
+        const thread = AgentSessionScanner.parseAgentSessionTranscript({
+          contents: [metadata, ...records.slice(0, count)].join("\n"),
+          source: first.source.provider,
+          providerInstanceId: first.source.providerInstanceId,
+          fallbackSessionId: first.source.providerSessionId,
+          lastActiveAtMs: Date.parse(timestamp),
+        });
+        if (thread === null) throw new Error("Expected a parsed transcript");
+        return thread;
+      };
+      const threadId = importId(first);
+      expect(yield* (yield* makeImporter([{ ...first, thread: parse(200) }])).run).toMatchObject({
+        importedCount: 1,
+      });
+      const thread = parse(201);
+      expect(thread.omittedMessageCount).toBe(1);
+      const continued = { ...first, thread, source: { ...first.source, size: 200, mtimeMs: 3 } };
+      if (messagesKind === "indistinguishable messages") {
+        expect(yield* (yield* makeImporter([continued])).run).toMatchObject({ conflictCount: 1 });
+        expect((yield* projections.getThreadRecords(threadId, ["messages"])).messages).toHaveLength(
+          200,
+        );
+        return;
+      }
+      expect(yield* (yield* makeImporter([continued])).run).toMatchObject({ updatedCount: 1 });
+      expect(yield* (yield* makeImporter([continued])).run).toEqual({
+        importedCount: 0,
+        skippedCount: 0,
+      });
+      const { messages } = yield* projections.getThreadRecords(threadId, ["messages"]);
+      expect(messages).toHaveLength(201);
+      expect(messages.at(-1)).toMatchObject({
+        text: messagesKind === "distinct text" ? "Prompt 200" : "Continue",
+        createdAt: DateTime.makeUnsafe(Date.parse(timestamp) + 200_000),
+      });
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
 it.effect("does not append messages to a deleted imported thread", () =>
@@ -735,7 +798,7 @@ it.effect("does not append messages to a deleted imported thread", () =>
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
-it.effect("reports a conflicting transcript without changing stored history", () =>
+it.effect("reports a rewritten transcript despite a matching tail", () =>
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
@@ -751,11 +814,7 @@ it.effect("reports a conflicting transcript without changing stored history", ()
     const divergent = candidate(CODEX_MODEL_SELECTION, first.source.providerSessionId);
     divergent.source.size = 200;
     divergent.source.mtimeMs = 3;
-    divergent.thread.messages[1] = {
-      role: "assistant",
-      text: "Outside edit",
-      createdAt: timestamp,
-    };
+    divergent.thread.messages[0] = { role: "user", text: "Outside edit", createdAt: timestamp };
     divergent.thread.messages.push(
       { role: "user", text: "Continue", createdAt: timestamp },
       { role: "assistant", text: "Continued", createdAt: timestamp },
