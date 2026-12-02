@@ -1,3 +1,4 @@
+import "~/index.css";
 import { createRef } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import {
@@ -15,6 +16,7 @@ import { render } from "../../../test/render";
 import { testUiLocale } from "../../../test/uiLocale";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { useUsage } from "../../state/usage";
+import { ModelPickerSidebar } from "./ModelPickerSidebar";
 import { ModelPickerContent } from "./ModelPickerContent";
 
 vi.mock(import("../../state/usage"), async (original) => ({
@@ -230,4 +232,61 @@ it("renders real-data speed/price tags and respects low-quota priority in ModelP
     nowSpy.mockRestore();
     vi.mocked(useUsage).mockReset();
   }
+});
+
+it("pages overflowing account labels without selecting and removes controls when all labels fit", async () => {
+  using _locale = testUiLocale("en");
+  const entries = ["Claude account one", "Claude account two", "Codex account three"].map(
+    (name, index) =>
+      makeInstanceEntry({
+        id: `account-${index}`,
+        driver: "codex",
+        displayName: name,
+        models: [],
+        usedPercent: 0,
+      }),
+  );
+  const onSelect = vi.fn();
+  const container = document.createElement("div");
+  container.style.width = "260px";
+  await using screen = await render(
+    <ModelPickerSidebar
+      selectedInstanceId="all"
+      onSelectInstance={onSelect}
+      onFocusSearch={() => {}}
+      instanceEntries={entries}
+    />,
+    { container },
+  );
+  const left = screen.getByRole("button", { name: "Scroll tabs left" });
+  const right = screen.getByRole("button", { name: "Scroll tabs right" });
+  await expect.element(left).toBeDisabled();
+  const viewport = container.querySelector<HTMLElement>("[data-v9-mp-tab-viewport]")!;
+  async function pageToEdge(button: typeof right, direction: number) {
+    while (!button.element().hasAttribute("disabled")) {
+      const before = viewport.scrollLeft;
+      await button.click();
+      await vi.waitFor(() => expect(direction * (viewport.scrollLeft - before)).toBeGreaterThan(0));
+      if (
+        direction > 0
+          ? viewport.scrollLeft + viewport.clientWidth >= viewport.scrollWidth - 1
+          : viewport.scrollLeft <= 1
+      )
+        break;
+    }
+    await expect.element(button).toBeDisabled();
+  }
+  await pageToEdge(right, 1);
+  const last = screen.getByRole("button", { name: "Codex account three" });
+  await vi.waitFor(() => {
+    expect(last.element().getBoundingClientRect().right).toBeLessThanOrEqual(
+      viewport.getBoundingClientRect().right + 1,
+    );
+  });
+  expect(onSelect).not.toHaveBeenCalled();
+  await last.click();
+  expect(onSelect).toHaveBeenCalledWith(entries[2]!.instanceId);
+  await pageToEdge(left, -1);
+  container.style.width = "850px";
+  await expect.element(right).not.toBeInTheDocument();
 });

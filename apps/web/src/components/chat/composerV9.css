@@ -206,20 +206,31 @@ html:root:is([data-theme-id="apple"], [data-theme-id="stardust"]).dark
 
 /* ==================== 3. Horizontal Provider Pill Tabs (V9 .mp-tabs / .mp-tab) ==================== */
 
+[data-v9-mp-tab-row] {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding-bottom: 7px;
+  margin-bottom: 6px;
+  border-bottom: 0.5px solid var(--v9-hair);
+}
+
+[data-v9-mp-tab-viewport] {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+[data-v9-mp-tab-viewport]::-webkit-scrollbar {
+  display: none;
+}
+
 [data-v9-mp-tabs] {
   display: flex;
   align-items: center;
   gap: 3px;
-  overflow-x: auto;
-  padding-bottom: 7px;
-  margin-bottom: 6px;
-  border-bottom: 0.5px solid var(--v9-hair);
-  scrollbar-width: none;
-}
-
-[data-v9-mp-tabs]::-webkit-scrollbar {
-  height: 0;
-  display: none;
+  width: max-content;
 }
 
 [data-v9-mp-tab] {
