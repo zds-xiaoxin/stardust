@@ -543,43 +543,61 @@ it.effect("counts only new threads when re-importing cached and recovered transc
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
-it.effect("does not certify new native history after a partial import retry", () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
-    const original = candidate(CODEX_MODEL_SELECTION, "partial-retry");
-    const threadId = importId(original);
-    const importer = yield* makeImporter([original]);
-    yield* sql`CREATE TEMP TRIGGER fail_runtime BEFORE INSERT ON provider_session_runtime BEGIN SELECT RAISE(ABORT, 'test runtime failure'); END`;
-    expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 1 });
-    yield* sql`DROP TRIGGER fail_runtime`;
-    expect(yield* runtimes.list()).toEqual([]);
-    const continued = candidate(CODEX_MODEL_SELECTION, original.source.providerSessionId);
-    continued.source.size = 200;
-    continued.source.mtimeMs = 3;
-    continued.thread.messages.push(
-      { role: "user", text: "Continue outside T3", createdAt: timestamp },
-      { role: "assistant", text: "Native continuation", createdAt: timestamp },
-    );
-    // The thread holds only the original messages, so the continued transcript stays unrecorded.
-    expect(yield* (yield* makeImporter([continued])).run).toEqual({
-      importedCount: 0,
-      skippedCount: 1,
-    });
-    expect(yield* runtimes.list()).toEqual([]);
-    expect(
-      (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
-        (message) => message.text,
-      ),
-    ).toEqual(["Fix it", "Fixed"]);
-  }).pipe(Effect.scoped, Effect.provide(persistence)),
+it.effect(
+  "appends continued messages after a partial import retry without certifying native history",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const events = yield* EventStore.EventStoreV2;
+      const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+      const original = candidate(CODEX_MODEL_SELECTION, "partial-retry");
+      const threadId = importId(original);
+      const importer = yield* makeImporter([original]);
+      yield* sql`CREATE TEMP TRIGGER fail_runtime BEFORE INSERT ON provider_session_runtime BEGIN SELECT RAISE(ABORT, 'test runtime failure'); END`;
+      expect(yield* importer.run).toEqual({ importedCount: 0, skippedCount: 1 });
+      yield* sql`DROP TRIGGER fail_runtime`;
+      expect(yield* runtimes.list()).toEqual([]);
+      const continued = candidate(CODEX_MODEL_SELECTION, original.source.providerSessionId);
+      continued.source.size = 200;
+      continued.source.mtimeMs = 3;
+      continued.thread.messages.push(
+        { role: "user", text: "Continue outside T3", createdAt: timestamp },
+        { role: "assistant", text: "Native continuation", createdAt: timestamp },
+      );
+      expect(yield* (yield* makeImporter([continued])).run).toEqual({
+        importedCount: 0,
+        skippedCount: 0,
+        updatedCount: 1,
+      });
+      expect(
+        Array.from(yield* events.read({ threadId }).pipe(Stream.runCollect)).some((stored) =>
+          stored.event.id.includes("native-history"),
+        ),
+      ).toBe(false);
+      expect(
+        (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
+          (message) => message.text,
+        ),
+      ).toEqual(["Fix it", "Fixed", "Continue outside T3", "Native continuation"]);
+      expect((yield* projections.getThreadRecords(threadId, [])).thread.historyOrigin).toBe(
+        "v1_import",
+      );
+      expect(
+        AgentSessionScanner.decodeImportedTranscriptPayload(
+          Option.getOrThrow(yield* runtimes.getByThreadId({ threadId })).runtimePayload,
+        )
+          .pipe(Option.getOrThrow)
+          .importedTranscripts?.some((source) => source.size === 200),
+      ).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
-it.effect("does not record a changed transcript as imported without its new messages", () =>
+it.effect("appends externally continued messages with versioned IDs", () =>
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+    const events = yield* EventStore.EventStoreV2;
     const first = candidate(
       CLAUDE_MODEL_SELECTION,
       "6f1c2a7e-3b4d-4e5f-9a8b-1c2d3e4f5a6b",
@@ -590,6 +608,7 @@ it.effect("does not record a changed transcript as imported without its new mess
       importedCount: 1,
       skippedCount: 0,
     });
+    const before = Array.from(yield* events.read({ threadId }).pipe(Stream.runCollect));
 
     const continued = candidate(
       CLAUDE_MODEL_SELECTION,
@@ -602,19 +621,326 @@ it.effect("does not record a changed transcript as imported without its new mess
       { role: "user", text: "Continue", createdAt: timestamp },
       { role: "assistant", text: "Continued", createdAt: timestamp },
     );
-    yield* (yield* makeImporter([continued])).run;
 
-    const recorded = AgentSessionScanner.decodeImportedTranscriptPayload(
-      Option.getOrThrow(yield* runtimes.getByThreadId({ threadId })).runtimePayload,
-    ).pipe(Option.getOrThrow).importedTranscripts;
+    const result = yield* (yield* makeImporter([continued])).run;
+    expect(result).toMatchObject({ updatedCount: 1 });
+
+    const after = Array.from(yield* events.read({ threadId }).pipe(Stream.runCollect));
+    expect(after.slice(0, before.length).map((stored) => stored.event.id)).toEqual(
+      before.map((stored) => stored.event.id),
+    );
+    expect(after).toHaveLength(before.length + 4);
+    expect(
+      after.slice(before.length).some((stored) => stored.event.id.includes("200-3-3-4-1")),
+    ).toBe(true);
+
     const texts = (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
       (message) => message.text,
     );
-    expect({
-      recordsChangedTranscript: recorded?.some((source) => source.size === 200) ?? false,
-      showsNewMessages: texts.includes("Continued"),
-    }).not.toEqual({ recordsChangedTranscript: true, showsNewMessages: false });
+    expect(texts).toEqual(["Fix it", "Fixed", "Continue", "Continued"]);
+    const recorded = AgentSessionScanner.decodeImportedTranscriptPayload(
+      Option.getOrThrow(yield* runtimes.getByThreadId({ threadId })).runtimePayload,
+    ).pipe(Option.getOrThrow).importedTranscripts;
+    expect(recorded?.some((source) => source.size === 200)).toBe(true);
+
+    expect(
+      yield* (yield* makeImporter([{ _tag: "AlreadyImported", source: continued.source }])).run,
+    ).toEqual({ importedCount: 0, skippedCount: 0 });
+    expect(
+      Array.from(yield* events.read({ threadId }).pipe(Stream.runCollect)).map(
+        (stored) => stored.event.id,
+      ),
+    ).toEqual(after.map((stored) => stored.event.id));
   }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("appends only the new tail when the retained window slides past stored messages", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const first = candidate(CODEX_MODEL_SELECTION, "sliding-window-append");
+    first.thread.messages = [
+      { role: "user", text: "m0", createdAt: timestamp },
+      { role: "user", text: "m1", createdAt: timestamp },
+      { role: "assistant", text: "m2", createdAt: timestamp },
+      { role: "assistant", text: "m3", createdAt: timestamp },
+    ];
+    const threadId = importId(first);
+    expect(yield* (yield* makeImporter([first])).run).toEqual({
+      importedCount: 1,
+      skippedCount: 0,
+    });
+
+    const continued = candidate(CODEX_MODEL_SELECTION, first.source.providerSessionId);
+    continued.thread.messages = [
+      { role: "user", text: "m0", createdAt: timestamp },
+      { role: "assistant", text: "m3", createdAt: timestamp },
+      { role: "user", text: "m4", createdAt: timestamp },
+      { role: "assistant", text: "m5", createdAt: timestamp },
+    ];
+    continued.thread.omittedMessageCount = 2;
+    continued.source.size = 200;
+    continued.source.mtimeMs = 3;
+
+    expect(yield* (yield* makeImporter([continued])).run).toEqual({
+      importedCount: 0,
+      skippedCount: 0,
+      updatedCount: 1,
+    });
+    expect(
+      (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
+        (message) => message.text,
+      ),
+    ).toEqual(["m0", "m1", "m2", "m3", "m4", "m5"]);
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect.each(["distinct text", "repeated text", "indistinguishable messages"] as const)(
+  "handles a rolling Codex import window with %s",
+  (messagesKind) =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const first = candidate(CODEX_MODEL_SELECTION, "rolling-codex-import");
+      const metadata = JSON.stringify({
+        type: "session_meta",
+        payload: { id: first.source.providerSessionId },
+      });
+      const records = Array.from({ length: 201 }, (_, index) =>
+        JSON.stringify({
+          type: "event_msg",
+          timestamp:
+            messagesKind === "indistinguishable messages"
+              ? timestamp
+              : DateTime.formatIso(DateTime.makeUnsafe(Date.parse(timestamp) + index * 1000)),
+          payload: {
+            type: "user_message",
+            message: messagesKind === "distinct text" ? `Prompt ${index}` : "Continue",
+          },
+        }),
+      );
+      const parse = (count: number) => {
+        const thread = AgentSessionScanner.parseAgentSessionTranscript({
+          contents: [metadata, ...records.slice(0, count)].join("\n"),
+          source: first.source.provider,
+          providerInstanceId: first.source.providerInstanceId,
+          fallbackSessionId: first.source.providerSessionId,
+          lastActiveAtMs: Date.parse(timestamp),
+        });
+        if (thread === null) throw new Error("Expected a parsed transcript");
+        return thread;
+      };
+      const threadId = importId(first);
+      expect(yield* (yield* makeImporter([{ ...first, thread: parse(200) }])).run).toMatchObject({
+        importedCount: 1,
+      });
+      const thread = parse(201);
+      expect(thread.omittedMessageCount).toBe(1);
+      const continued = { ...first, thread, source: { ...first.source, size: 200, mtimeMs: 3 } };
+      if (messagesKind === "indistinguishable messages") {
+        expect(yield* (yield* makeImporter([continued])).run).toMatchObject({ conflictCount: 1 });
+        expect((yield* projections.getThreadRecords(threadId, ["messages"])).messages).toHaveLength(
+          200,
+        );
+        return;
+      }
+      expect(yield* (yield* makeImporter([continued])).run).toMatchObject({ updatedCount: 1 });
+      expect(yield* (yield* makeImporter([continued])).run).toEqual({
+        importedCount: 0,
+        skippedCount: 0,
+      });
+      const { messages } = yield* projections.getThreadRecords(threadId, ["messages"]);
+      expect(messages).toHaveLength(201);
+      expect(messages.at(-1)).toMatchObject({
+        text: messagesKind === "distinct text" ? "Prompt 200" : "Continue",
+        createdAt: DateTime.makeUnsafe(Date.parse(timestamp) + 200_000),
+      });
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("does not append messages to a deleted imported thread", () =>
+  Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const first = candidate(CODEX_MODEL_SELECTION, "deleted-imported-thread");
+    const threadId = importId(first);
+    expect(yield* (yield* makeImporter([first])).run).toEqual({
+      importedCount: 1,
+      skippedCount: 0,
+    });
+
+    const thread = (yield* projections.getThreadRecords(threadId, [])).thread;
+    yield* sink.write({
+      events: [
+        {
+          id: EventId.make(`${threadId}:deleted`),
+          type: "thread.deleted",
+          threadId,
+          occurredAt: now,
+          payload: { ...thread, deletedAt: now },
+        },
+      ],
+    });
+
+    const continued = candidate(CODEX_MODEL_SELECTION, first.source.providerSessionId);
+    continued.source.size = 200;
+    continued.source.mtimeMs = 3;
+    continued.thread.messages.push(
+      { role: "user", text: "Continue", createdAt: timestamp },
+      { role: "assistant", text: "Continued", createdAt: timestamp },
+    );
+
+    expect(yield* (yield* makeImporter([continued])).run).toEqual({
+      importedCount: 0,
+      skippedCount: 0,
+    });
+    const records = yield* projections.getThreadRecords(threadId, ["messages"]);
+    expect(records.messages.map((message) => message.text)).toEqual(["Fix it", "Fixed"]);
+    expect(records.thread.deletedAt).not.toBeNull();
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("reports a rewritten transcript despite a matching tail", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+    const events = yield* EventStore.EventStoreV2;
+    const first = candidate(CODEX_MODEL_SELECTION, "conflicting-transcript");
+    const threadId = importId(first);
+    expect(yield* (yield* makeImporter([first])).run).toEqual({
+      importedCount: 1,
+      skippedCount: 0,
+    });
+    const before = yield* events.read({ threadId }).pipe(Stream.runCollect);
+
+    const divergent = candidate(CODEX_MODEL_SELECTION, first.source.providerSessionId);
+    divergent.source.size = 200;
+    divergent.source.mtimeMs = 3;
+    divergent.thread.messages[0] = { role: "user", text: "Outside edit", createdAt: timestamp };
+    divergent.thread.messages.push(
+      { role: "user", text: "Continue", createdAt: timestamp },
+      { role: "assistant", text: "Continued", createdAt: timestamp },
+    );
+
+    expect(yield* (yield* makeImporter([divergent])).run).toMatchObject({ conflictCount: 1 });
+    const texts = (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
+      (message) => message.text,
+    );
+    expect(texts).toEqual(["Fix it", "Fixed"]);
+    const recorded = AgentSessionScanner.decodeImportedTranscriptPayload(
+      Option.getOrThrow(yield* runtimes.getByThreadId({ threadId })).runtimePayload,
+    ).pipe(Option.getOrThrow).importedTranscripts;
+    expect(recorded?.some((source) => source.size === 100)).toBe(true);
+    expect(recorded?.some((source) => source.size === 200)).toBe(false);
+    expect(yield* events.read({ threadId }).pipe(Stream.runCollect)).toEqual(before);
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("reports conflict when an imported thread has a local run", () =>
+  Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+    const first = candidate(CODEX_MODEL_SELECTION, "local-run-conflict");
+    const threadId = importId(first);
+    expect(yield* (yield* makeImporter([first])).run).toEqual({
+      importedCount: 1,
+      skippedCount: 0,
+    });
+    const thread = (yield* projections.getThreadRecords(threadId, ["messages"])).thread;
+    yield* sink.write({
+      events: [
+        {
+          id: EventId.make(`${thread.id}:local-run`),
+          type: "run.updated",
+          threadId: thread.id,
+          occurredAt: now,
+          payload: {
+            id: RunId.make(`${thread.id}:local-run`),
+            threadId: thread.id,
+            ordinal: 1,
+            providerInstanceId: thread.providerInstanceId,
+            modelSelection: thread.modelSelection,
+            providerThreadId: null,
+            userMessageId: MessageId.make(`${thread.id}:prompt`),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "queued",
+            requestedAt: now,
+            startedAt: null,
+            completedAt: null,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        },
+      ],
+    });
+
+    const continued = candidate(CODEX_MODEL_SELECTION, first.source.providerSessionId);
+    continued.source.size = 200;
+    continued.source.mtimeMs = 3;
+    continued.thread.messages.push(
+      { role: "user", text: "Continue", createdAt: timestamp },
+      { role: "assistant", text: "Continued", createdAt: timestamp },
+    );
+
+    expect(yield* (yield* makeImporter([continued])).run).toMatchObject({ conflictCount: 1 });
+    const texts = (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
+      (message) => message.text,
+    );
+    expect(texts).toEqual(["Fix it", "Fixed"]);
+    const recorded = AgentSessionScanner.decodeImportedTranscriptPayload(
+      Option.getOrThrow(yield* runtimes.getByThreadId({ threadId })).runtimePayload,
+    ).pipe(Option.getOrThrow).importedTranscripts;
+    expect(recorded?.some((source) => source.size === 100)).toBe(true);
+    expect(recorded?.some((source) => source.size === 200)).toBe(false);
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect(
+  "records the refreshed snapshot after a failed runtime write without replaying messages",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const events = yield* EventStore.EventStoreV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+      const first = candidate(CODEX_MODEL_SELECTION, "retry-snapshot");
+      const threadId = importId(first);
+      expect(yield* (yield* makeImporter([first])).run).toEqual({
+        importedCount: 1,
+        skippedCount: 0,
+      });
+      const before = yield* events.read({ threadId }).pipe(Stream.runCollect);
+
+      const continued = candidate(CODEX_MODEL_SELECTION, first.source.providerSessionId);
+      continued.source.size = 200;
+      continued.source.mtimeMs = 3;
+      continued.thread.messages.push(
+        { role: "user", text: "Continue", createdAt: timestamp },
+        { role: "assistant", text: "Continued", createdAt: timestamp },
+      );
+
+      yield* sql`CREATE TEMP TRIGGER fail_runtime BEFORE UPDATE ON provider_session_runtime BEGIN SELECT RAISE(ABORT, 'test runtime failure'); END`;
+      expect(yield* (yield* makeImporter([continued])).run).toEqual({
+        importedCount: 0,
+        skippedCount: 1,
+      });
+      yield* sql`DROP TRIGGER fail_runtime`;
+      expect(yield* (yield* makeImporter([continued])).run).toEqual({
+        importedCount: 0,
+        skippedCount: 0,
+      });
+
+      const after = yield* events.read({ threadId }).pipe(Stream.runCollect);
+      expect(after).toHaveLength(before.length + 4);
+      const texts = (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
+        (message) => message.text,
+      );
+      expect(texts.filter((text) => text === "Continued")).toHaveLength(1);
+      const recorded = AgentSessionScanner.decodeImportedTranscriptPayload(
+        Option.getOrThrow(yield* runtimes.getByThreadId({ threadId })).runtimePayload,
+      ).pipe(Option.getOrThrow).importedTranscripts;
+      expect(recorded?.some((source) => source.size === 200)).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 
 it.effect(

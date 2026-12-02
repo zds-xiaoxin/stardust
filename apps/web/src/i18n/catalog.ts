@@ -9518,6 +9518,10 @@ export const zhCN: Readonly<Record<string, string>> = {
   "{action} subtasks for {title}": "{action}{title}的子任务",
   "Scanned {count} project folders{created} and checked {total} conversations.":
     "已扫描 {count} 个项目目录{created}，核对处理 {total} 个已有/导入会话。",
+  " Updated {totalUpdated}.": "已更新 {totalUpdated} 个。",
+  " {totalConflicts} conflicted; local history kept.": " {totalConflicts} 个冲突；已保留本地历史。",
+  "History sync found conflicts": "历史同步发现冲突",
+  "History partially synced (conflicts)": "历史部分同步（有冲突）",
   " Reason: {reason}{more}.": " 失败原因: {reason}{more}。",
   "Moved to {provider} → {project}": "已移到 {provider} → {project}",
   "Running for {hours}h": "已运行 {hours} 时",

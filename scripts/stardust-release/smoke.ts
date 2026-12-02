@@ -409,7 +409,14 @@ async function verifyWindowsProfileIsolation(executablePath: string) {
     T3CODE_DESKTOP_USER_DATA_DIR: undefined,
   };
   const launch = (env: NodeJS.ProcessEnv) =>
-    _electron.launch({ executablePath, args: ["--no-sandbox"], env, timeout: 60_000 });
+    _electron.launch({
+      executablePath,
+      args: ["--no-sandbox"],
+      env: Object.fromEntries(
+        Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+      ),
+      timeout: 60_000,
+    });
   const mainWindow = (app: ElectronApplication) =>
     waitUntil("isolated main window", async () =>
       app.windows().find((page) => page.url().startsWith("t3code://app/")),

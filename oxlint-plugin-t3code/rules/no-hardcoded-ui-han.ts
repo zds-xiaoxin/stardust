@@ -51,7 +51,9 @@ export default defineRule({
         }
       },
       TemplateElement(node) {
-        check(node, node.parent.quasis.length === 1 ? "string" : "template", node.value.cooked);
+        const parent = node.parent;
+        if (parent.type !== "TemplateLiteral") return;
+        check(node, parent.quasis.length === 1 ? "string" : "template", node.value.cooked);
       },
       JSXText(node) {
         check(node, "jsx", node.value);
