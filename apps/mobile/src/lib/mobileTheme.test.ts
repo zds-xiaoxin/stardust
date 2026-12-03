@@ -230,8 +230,8 @@ describe("mobile themes", () => {
       dark: "grove",
     });
     expect(
-      resolveMobileThemeIds({ themeId: "grove", lightThemeId: "iris", darkThemeId: "ocean" }),
-    ).toEqual({ light: "iris", dark: "ocean" });
+      resolveMobileThemeIds({ themeId: "grove", lightThemeId: "ember", darkThemeId: "ocean" }),
+    ).toEqual({ light: "ember", dark: "ocean" });
     expect(resolveMobileThemeIds({ themeId: "grove", lightThemeId: "missing" })).toEqual({
       light: DEFAULT_MOBILE_THEME_ID,
       dark: "grove",
@@ -245,10 +245,10 @@ describe("mobile themes", () => {
       darkThemeId: "ocean",
       themeId: "t3-chat",
     });
-    expect(createMobileThemeSelectionPatch(themeIds, "light", "light", "iris")).toEqual({
-      lightThemeId: "iris",
+    expect(createMobileThemeSelectionPatch(themeIds, "light", "light", "ember")).toEqual({
+      lightThemeId: "ember",
       darkThemeId: "grove",
-      themeId: "iris",
+      themeId: "ember",
     });
   });
 

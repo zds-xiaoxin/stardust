@@ -734,6 +734,15 @@ export async function emitThreadEvent(
   );
 }
 
+export function isThreadSubscribed(threadId: ThreadId): boolean {
+  return threadSubscribers.has(threadId);
+}
+
+export async function emitTerminalMetadata(event: TerminalMetadataStreamEvent): Promise<void> {
+  if (terminalMetadataSubscriber === null) throw new Error("No terminal metadata subscription");
+  await Effect.runPromise(Queue.offer(terminalMetadataSubscriber, event));
+}
+
 export function runningRun(threadId: ThreadId, id: string, ordinal: number, userMessageId: string) {
   return {
     ...run(threadId, RunId.make(id), ordinal, userMessageId),
