@@ -1130,3 +1130,241 @@ it.effect("repeated imports reach linked-worktree sessions behind the scan budge
     expect(oldest.worktreePath).toBe(worktree);
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(persistence, NodeServices.layer))),
 );
+
+it.effect.each(["distinct text", "repeated text", "indistinguishable messages"] as const)(
+  "handles a rolling Codex import window with %s",
+  (messagesKind) =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const first = candidate(CODEX_MODEL_SELECTION, "rolling-codex-import");
+      const metadata = JSON.stringify({
+        type: "session_meta",
+        payload: { id: first.source.providerSessionId },
+      });
+      const records = Array.from({ length: 201 }, (_, index) =>
+        JSON.stringify({
+          type: "event_msg",
+          timestamp:
+            messagesKind === "indistinguishable messages"
+              ? timestamp
+              : DateTime.formatIso(DateTime.makeUnsafe(Date.parse(timestamp) + index * 1000)),
+          payload: {
+            type: "user_message",
+            message: messagesKind === "distinct text" ? `Prompt ${index}` : "Continue",
+          },
+        }),
+      );
+      const parse = (count: number) => {
+        const thread = AgentSessionScanner.parseAgentSessionTranscript({
+          contents: [metadata, ...records.slice(0, count)].join("\n"),
+          source: first.source.provider,
+          providerInstanceId: first.source.providerInstanceId,
+          fallbackSessionId: first.source.providerSessionId,
+          lastActiveAtMs: Date.parse(timestamp),
+        });
+        if (thread === null) throw new Error("Expected a parsed transcript");
+        return thread;
+      };
+      const threadId = importId(first);
+      expect(yield* (yield* makeImporter([{ ...first, thread: parse(200) }])).run).toMatchObject({
+        importedCount: 1,
+      });
+      const thread = parse(201);
+      expect(thread.omittedMessageCount).toBe(1);
+      const continued = { ...first, thread, source: { ...first.source, size: 200, mtimeMs: 3 } };
+      if (messagesKind === "indistinguishable messages") {
+        expect(yield* (yield* makeImporter([continued])).run).toEqual({
+          importedCount: 0,
+          skippedCount: 0,
+          conflictCount: 1,
+        });
+        expect((yield* projections.getThreadRecords(threadId, ["messages"])).messages).toHaveLength(
+          200,
+        );
+        return;
+      }
+      expect(yield* (yield* makeImporter([continued])).run).toMatchObject({ updatedCount: 1 });
+      // A second pass over the same rolled window must not report a conflict or append again.
+      expect(yield* (yield* makeImporter([continued])).run).toEqual({
+        importedCount: 0,
+        skippedCount: 0,
+      });
+      const { messages } = yield* projections.getThreadRecords(threadId, ["messages"]);
+      expect(messages).toHaveLength(201);
+      expect(messages.at(-1)).toMatchObject({
+        text: messagesKind === "distinct text" ? "Prompt 200" : "Continue",
+        createdAt: DateTime.makeUnsafe(Date.parse(timestamp) + 200_000),
+      });
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("reports an identical replacement transcript as a conflict", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+    const events = yield* EventStore.EventStoreV2;
+    const first = candidate(CODEX_MODEL_SELECTION, "replaced-transcript");
+    const threadId = importId(first);
+    expect(yield* (yield* makeImporter([first])).run).toMatchObject({ importedCount: 1 });
+    const before = yield* events.read({ threadId }).pipe(Stream.runCollect);
+
+    const replacement = candidate(CODEX_MODEL_SELECTION, first.source.providerSessionId);
+    replacement.source.inode += 1;
+    replacement.source.birthtimeMs += 1;
+    replacement.source.mtimeMs += 1;
+    replacement.source.size += 100;
+
+    expect(yield* (yield* makeImporter([replacement])).run).toEqual({
+      importedCount: 0,
+      skippedCount: 0,
+      conflictCount: 1,
+    });
+    expect(yield* events.read({ threadId }).pipe(Stream.runCollect)).toEqual(before);
+    const { messages } = yield* projections.getThreadRecords(threadId, ["messages"]);
+    expect(messages.map((message) => message.text)).toEqual(["Fix it", "Fixed"]);
+    const runtime = Option.getOrThrow(yield* runtimes.getByThreadId({ threadId }));
+    const snapshot = Option.getOrThrow(
+      AgentSessionScanner.decodeImportedTranscriptPayload(runtime.runtimePayload),
+    );
+    expect(snapshot.importedTranscripts).toEqual([first.source]);
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("reports a rewritten transcript despite a matching tail", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+    const events = yield* EventStore.EventStoreV2;
+    const first = candidate(CODEX_MODEL_SELECTION, "conflicting-transcript");
+    const threadId = importId(first);
+    expect(yield* (yield* makeImporter([first])).run).toEqual({
+      importedCount: 1,
+      skippedCount: 0,
+    });
+    const before = yield* events.read({ threadId }).pipe(Stream.runCollect);
+
+    const divergent = candidate(CODEX_MODEL_SELECTION, first.source.providerSessionId);
+    divergent.source.size = 200;
+    divergent.source.mtimeMs = 3;
+    divergent.thread.messages[0] = { role: "user", text: "Outside edit", createdAt: timestamp };
+    divergent.thread.messages.push(
+      { role: "user", text: "Continue", createdAt: timestamp },
+      { role: "assistant", text: "Continued", createdAt: timestamp },
+    );
+
+    expect(yield* (yield* makeImporter([divergent])).run).toMatchObject({ conflictCount: 1 });
+    const texts = (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
+      (message) => message.text,
+    );
+    expect(texts).toEqual(["Fix it", "Fixed"]);
+    const recorded = AgentSessionScanner.decodeImportedTranscriptPayload(
+      Option.getOrThrow(yield* runtimes.getByThreadId({ threadId })).runtimePayload,
+    ).pipe(Option.getOrThrow).importedTranscripts;
+    expect(recorded?.some((source) => source.size === 100)).toBe(true);
+    expect(recorded?.some((source) => source.size === 200)).toBe(false);
+    expect(yield* events.read({ threadId }).pipe(Stream.runCollect)).toEqual(before);
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("does not append messages to a deleted imported thread", () =>
+  Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const first = candidate(CODEX_MODEL_SELECTION, "deleted-imported-thread");
+    const threadId = importId(first);
+    expect(yield* (yield* makeImporter([first])).run).toEqual({
+      importedCount: 1,
+      skippedCount: 0,
+    });
+
+    const thread = (yield* projections.getThreadRecords(threadId, [])).thread;
+    yield* sink.write({
+      events: [
+        {
+          id: EventId.make(`${threadId}:deleted`),
+          type: "thread.deleted",
+          threadId,
+          occurredAt: now,
+          payload: { ...thread, deletedAt: now },
+        },
+      ],
+    });
+
+    const continued = candidate(CODEX_MODEL_SELECTION, first.source.providerSessionId);
+    continued.source.size = 200;
+    continued.source.mtimeMs = 3;
+    continued.thread.messages.push(
+      { role: "user", text: "Continue", createdAt: timestamp },
+      { role: "assistant", text: "Continued", createdAt: timestamp },
+    );
+
+    expect(yield* (yield* makeImporter([continued])).run).toEqual({
+      importedCount: 0,
+      skippedCount: 1,
+    });
+    const records = yield* projections.getThreadRecords(threadId, ["messages"]);
+    expect(records.messages.map((message) => message.text)).toEqual(["Fix it", "Fixed"]);
+    expect(records.thread.deletedAt).not.toBeNull();
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("reports conflict when an imported thread has a local run", () =>
+  Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+    const first = candidate(CODEX_MODEL_SELECTION, "local-run-conflict");
+    const threadId = importId(first);
+    expect(yield* (yield* makeImporter([first])).run).toEqual({
+      importedCount: 1,
+      skippedCount: 0,
+    });
+    const thread = (yield* projections.getThreadRecords(threadId, ["messages"])).thread;
+    yield* sink.write({
+      events: [
+        {
+          id: EventId.make(`${thread.id}:local-run`),
+          type: "run.updated",
+          threadId: thread.id,
+          occurredAt: now,
+          payload: {
+            id: RunId.make(`${thread.id}:local-run`),
+            threadId: thread.id,
+            ordinal: 1,
+            providerInstanceId: thread.providerInstanceId,
+            modelSelection: thread.modelSelection,
+            providerThreadId: null,
+            userMessageId: MessageId.make(`${thread.id}:prompt`),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "queued",
+            requestedAt: now,
+            startedAt: null,
+            completedAt: null,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        },
+      ],
+    });
+
+    const continued = candidate(CODEX_MODEL_SELECTION, first.source.providerSessionId);
+    continued.source.size = 200;
+    continued.source.mtimeMs = 3;
+    continued.thread.messages.push(
+      { role: "user", text: "Continue", createdAt: timestamp },
+      { role: "assistant", text: "Continued", createdAt: timestamp },
+    );
+
+    expect(yield* (yield* makeImporter([continued])).run).toMatchObject({ conflictCount: 1 });
+    const texts = (yield* projections.getThreadRecords(threadId, ["messages"])).messages.map(
+      (message) => message.text,
+    );
+    expect(texts).toEqual(["Fix it", "Fixed"]);
+    const recorded = AgentSessionScanner.decodeImportedTranscriptPayload(
+      Option.getOrThrow(yield* runtimes.getByThreadId({ threadId })).runtimePayload,
+    ).pipe(Option.getOrThrow).importedTranscripts;
+    expect(recorded?.some((source) => source.size === 100)).toBe(true);
+    expect(recorded?.some((source) => source.size === 200)).toBe(false);
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);

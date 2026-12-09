@@ -16,6 +16,7 @@ import {
   TurnItemId,
   type AgentSessionImportInput,
   type AgentSessionImportResult,
+  type AgentSessionImportSource,
   type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
@@ -387,42 +388,8 @@ const make = Effect.gen(function* () {
               left.id.localeCompare(right.id),
             );
             if (
-              stored.length === thread.messages.length &&
-              stored.every(
-                (message, index) =>
-                  message.role === thread.messages[index]?.role &&
-                  message.text === thread.messages[index]?.text,
-              )
-            ) {
-              yield* persistRuntime;
-              yield* runtimes.recordImportedTranscript({ threadId, source });
-              importedThreadIds.add(threadId);
-              return null;
-            }
-
-            if (
               existing.value.runs.length > 0 ||
               stored.some((message, index) => message.id !== importedMessageId(threadId, index))
-            )
-              return "conflict" as const;
-
-            const runtime = yield* runtimes.getByThreadId({ threadId });
-            const recorded = runtime.pipe(
-              Option.flatMap((row) =>
-                AgentSessionScanner.decodeImportedTranscriptPayload(row.runtimePayload),
-              ),
-            );
-            if (
-              Option.isNone(recorded) ||
-              !recorded.value.importedTranscripts?.some(
-                (previous) =>
-                  previous.provider === source.provider &&
-                  previous.providerInstanceId === source.providerInstanceId &&
-                  previous.providerSessionId === source.providerSessionId &&
-                  previous.inode !== null &&
-                  source.size > previous.size &&
-                  AgentSessionScanner.sameTranscriptFile(previous, source),
-              )
             )
               return "conflict" as const;
 
@@ -433,6 +400,34 @@ const make = Effect.gen(function* () {
             );
             if (start === null) return "conflict" as const;
             const added = thread.messages.slice(start);
+
+            const runtime = yield* runtimes.getByThreadId({ threadId });
+            const recorded = runtime.pipe(
+              Option.flatMap((row) =>
+                AgentSessionScanner.decodeImportedTranscriptPayload(row.runtimePayload),
+              ),
+              Option.flatMapNullishOr((payload) => payload.importedTranscripts),
+            );
+            const sameFile = (previous: AgentSessionImportSource) =>
+              previous.provider === source.provider &&
+              previous.providerInstanceId === source.providerInstanceId &&
+              previous.providerSessionId === source.providerSessionId &&
+              previous.inode !== null &&
+              AgentSessionScanner.sameTranscriptFile(previous, source);
+            // An unchanged sync can re-certify a snapshot lost to a failed runtime write, but a
+            // recorded file that no longer matches the source means the transcript was replaced.
+            if (
+              added.length === 0
+                ? Option.isSome(recorded) &&
+                  recorded.value.length > 0 &&
+                  !recorded.value.some(
+                    (previous) => sameFile(previous) && source.size >= previous.size,
+                  )
+                : !Option.exists(recorded, (sources) =>
+                    sources.some((previous) => sameFile(previous) && source.size > previous.size),
+                  )
+            )
+              return "conflict" as const;
             if (added.length > 0) {
               const updatedAt = dateTime(thread.updatedAt);
               yield* eventSink.write({
@@ -460,6 +455,8 @@ const make = Effect.gen(function* () {
                 ],
               });
             }
+            // The first import can commit messages and still fail before writing its runtime row.
+            if (added.length === 0) yield* persistRuntime;
             yield* runtimes.recordImportedTranscript({ threadId, source });
             importedThreadIds.add(threadId);
             return added.length > 0 ? ("updated" as const) : null;
