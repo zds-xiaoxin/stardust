@@ -2374,6 +2374,10 @@ it("shows 进行中 / 等你 and restores the underlying session after opening t
     panel.style.cssText = initial;
     panel.setAttribute("aria-hidden", "true");
     panel.style.display = "none";
+    // The overlay's toolbar reservation should not invalidate the whole chat on route changes.
+    const clearance = "--workdesk-header-clearance";
+    expect(getComputedStyle(document.documentElement).getPropertyValue(clearance)).toBe("");
+    expect(getComputedStyle(overlay).getPropertyValue(clearance)).not.toBe("");
     expect(overlay.getBoundingClientRect().right).toBe(window.innerWidth - gap);
     const back = q("[data-workdesk-page-back]")!.getBoundingClientRect();
     expect(back.right).toBeLessThan(capsule().left);

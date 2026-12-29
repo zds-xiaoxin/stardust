@@ -115,8 +115,11 @@ html[data-workbench="orca"]:not(.wco):not(:has(
   [data-thread-details-panel="inline"]:not([aria-hidden="true"]),
   [data-chat-layout] > [data-preview-panel-mode="inline"][data-preview-panel-maximized="false"] > [data-inline-panel-motion="open"]
 )) {
-  --workdesk-header-clearance: var(--workspace-titlebar-controls-width, 112px);
-  &:has([data-workdesk-quota-slot="floating"]:not(:empty)) {
+  /* Keep route-dependent inherited properties off the document root. */
+  [data-orca-command-overlay] {
+    --workdesk-header-clearance: var(--workspace-titlebar-controls-width, 112px);
+  }
+  &:has([data-workdesk-quota-slot="floating"]:not(:empty)) [data-orca-command-overlay] {
     --workdesk-header-clearance: var(--workdesk-floating-width, 296px);
   }
   [data-orca-command-overlay]:not([data-workdesk-page="chief"]) {
