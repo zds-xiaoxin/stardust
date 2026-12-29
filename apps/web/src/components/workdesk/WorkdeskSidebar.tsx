@@ -716,7 +716,10 @@ export function WorkdeskSidebar(_props: { readonly routeReveal: SidebarRouteReve
   }, [rows, botOwners, projectByKey, scratchWorkspaceRootFor]);
 
   // One answer for every row: who has running work behind them.
-  const working = behindWork(org.snapshot, threads, botOwners, threads.map(workThreadKey)).threads;
+  const working = useMemo(
+    () => behindWork(org.snapshot, threads, botOwners, threads.map(workThreadKey)).threads,
+    [org.snapshot, threads, botOwners],
+  );
 
   const historyProjects = new Map<EnvironmentId, ProjectId[]>();
   for (const { projectKey, unfinished } of groups) {
