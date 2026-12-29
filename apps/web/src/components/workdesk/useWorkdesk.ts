@@ -25,7 +25,7 @@ import {
   resolveProviderSkillsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { useMessages } from "gt-react";
+import { useLocale, useMessages } from "gt-react";
 import { useMemo } from "react";
 
 import { useWorkflowEnvironmentIds } from "../workflows/useWorkflowEnvironmentIds";
@@ -513,6 +513,8 @@ export function useSidebarInbox() {
   return { inbox, rows: history.rows };
 }
 
+const EMPTY_LIST: readonly never[] = [];
+
 function useInboxFromRows({ rows, nowMs, snapshot }: ReturnType<typeof useWorkdeskRows>) {
   const owners = useBotThreadOwners();
   const answered = useWorkdeskStore((state) => state.answeredSignalIds);
@@ -532,18 +534,27 @@ function useInboxFromRows({ rows, nowMs, snapshot }: ReturnType<typeof useWorkde
       : null,
   );
   const workflows = useMemo(() => (live.data ? workflowAttention(live.data) : []), [live.data]);
-  return projectInbox({
-    rows,
-    nowMs,
-    snapshot,
-    owners,
-    answered,
-    skipped,
-    visits,
-    board: board?.tasks ?? [],
-    scheduled: allTasks,
-    workflows,
-  });
+  // A progress tick need not rebuild every judgment. Check expiry on each render, but
+  // keep empty inputs stable. The queue also resolves localized labels internally.
+  const locale = useLocale();
+  const deferred = skipped.length ? skipped : EMPTY_LIST;
+  const scheduled = allTasks.length ? allTasks : EMPTY_LIST;
+  return useMemo(
+    () =>
+      projectInbox({
+        rows,
+        nowMs,
+        snapshot,
+        owners,
+        answered,
+        skipped: deferred,
+        visits,
+        board: board?.tasks ?? [],
+        scheduled,
+        workflows,
+      }),
+    [rows, nowMs, snapshot, owners, answered, deferred, visits, board, scheduled, workflows, locale],
+  );
 }
 
 export function useOpenInboxEntry() {

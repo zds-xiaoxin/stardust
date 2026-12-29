@@ -1720,6 +1720,7 @@ function useSidebarBeat(
     const progressed = read(threads, live);
     if (progressed.size === 0) return;
     const behind = behindWork(snapshot, threads, botOwners, progressed);
+    if (behind.threads.size === 0) return;
     const targets: string[] = [];
     for (const row of rows) {
       if (
