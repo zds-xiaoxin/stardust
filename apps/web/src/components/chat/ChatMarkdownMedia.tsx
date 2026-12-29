@@ -322,6 +322,8 @@ export function ChatMarkdownImage(props: {
         className={cn(
           CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME,
           CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME,
+          // Match the loaded image's vertical alignment so the line loses no baseline gap.
+          !failed && "align-middle",
           "relative",
         )}
         style={props.frameStyle ?? props.style}
