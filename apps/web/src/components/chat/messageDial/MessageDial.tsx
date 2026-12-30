@@ -407,13 +407,15 @@ export function MessageDial(props: MessageDialProps) {
     if (event.deltaY === 0 || !placement) return;
     clearTimers();
     if (!view.open) openAt(slotAt(event.clientY));
+    const precise = event.deltaMode === 0 && isPreciseWheel(event);
     view.scroll(
       dialWheelUnits({
         deltaY: event.deltaY,
         deltaMode: event.deltaMode,
         wheelDeltaY: (event as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY,
-        precise: isPreciseWheel(event),
+        precise,
       }),
+      precise,
     );
   });
   // Only the dial and its card listen, so scrolling the messages costs nothing extra.
@@ -493,6 +495,8 @@ export function MessageDial(props: MessageDialProps) {
         top: placement?.top ?? 0,
         cardFloor: layout.height - props.bottomInset - 8,
         describe,
+        // "12月24日周四" reads better with a space before the weekday.
+        date: (at) => dayName(at).replace(/\u65e5(?=[\u5468\u9031\u661f])/, "$& "),
       },
       layerRef.current,
     );
@@ -639,6 +643,7 @@ export function MessageDial(props: MessageDialProps) {
           onPointerLeave={closeSoon}
         >
           <div
+            data-dial-side
             className="absolute inset-x-1.5 top-1 overflow-hidden [mask-image:linear-gradient(transparent_-30%,#000_75%)]"
             style={{ height: DIAL_SIDE_HEIGHT }}
           >
@@ -685,8 +690,14 @@ export function MessageDial(props: MessageDialProps) {
                 />
               </button>
             ))}
+            <div
+              className="pointer-events-none absolute inset-0 flex items-center justify-center font-semibold text-xl tabular-nums opacity-0"
+              data-dial-date
+              aria-hidden
+            />
           </div>
           <div
+            data-dial-side
             className="absolute inset-x-1.5 bottom-1 overflow-hidden [mask-image:linear-gradient(#000_25%,transparent_130%)]"
             style={{ height: DIAL_SIDE_HEIGHT }}
           >

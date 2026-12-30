@@ -6,7 +6,7 @@ import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
-import { act, render } from "../../../../test/render";
+import { act, fakeTimers, render } from "../../../../test/render";
 import { MessagesTimeline } from "../MessagesTimeline";
 import { toggleMessageDialFilter } from "./messageDialStore";
 
@@ -179,6 +179,38 @@ describe("MessageDial", () => {
     expect(screen.find("[data-dial-after]")!.textContent).toBe("10");
     expect(card.style.top).toBe(top);
     expect(card.offsetHeight).toBe(264);
+  });
+
+  it("shows the date large only while the wheel keeps running fast", async () => {
+    await using screen = await show(
+      <MessagesTimeline {...baseProps()} timelineEntries={turns(0, 300)} />,
+    );
+    const dial = await dialOf(screen);
+    await vi.waitFor(() => expect(selected(dial)).toBe(300));
+    const date = screen.find("[data-dial-date]")!;
+    let peak = 0;
+    using _timers = fakeTimers();
+    // A fast notched wheel, one event a frame.
+    const scroll = async (events: number) => {
+      for (let event = 0; event < events; event++) {
+        dial.dispatchEvent(
+          new WheelEvent("wheel", {
+            deltaY: -240,
+            clientY: dial.getBoundingClientRect().bottom - 2,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        await vi.advanceTimersByTimeAsync(16);
+        peak = Math.max(peak, Number(date.style.opacity));
+      }
+    };
+    await act(() => scroll(2));
+    expect(peak).toBe(0);
+    await act(() => scroll(50));
+    expect(peak).toBeGreaterThan(0.5);
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    expect(date.style.opacity).toBe("0");
   });
 
   it("gives a short thread one still tick per message and moves the marker", async () => {

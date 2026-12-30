@@ -2,8 +2,10 @@ import { MessageId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  dialBounce,
   dialFacing,
   dialFilterRows,
+  dialRest,
   dialScroll,
   dialSpread,
   dialTickOf,
@@ -19,12 +21,12 @@ const FLICK = [
 ];
 const NUDGE = [2, 3, 4, 3, 2];
 
-function scroll(units: ReadonlyArray<number>, from: number, count = 204) {
-  const travel = units.reduce((state, step) => dialScroll(state, step, count), {
+function scroll(units: ReadonlyArray<number>, from: number, precise = true, count = 204) {
+  const travel = units.reduce((state, step) => dialScroll(state, step, count, precise), {
     pos: from,
     direction: 0,
   });
-  return Math.round(travel.pos);
+  return dialRest(travel.pos, from, count, precise);
 }
 
 const trackpad = (deltas: ReadonlyArray<number>) =>
@@ -32,7 +34,8 @@ const trackpad = (deltas: ReadonlyArray<number>) =>
 
 describe("dial wheel", () => {
   it("lets a flick travel with all of its inertia", () => {
-    expect(100 - scroll(trackpad(FLICK), 100)).toBe(11);
+    // All 475px of it, at 48px an entry.
+    expect(100 - scroll(trackpad(FLICK), 100)).toBe(10);
   });
 
   it("answers a nudge with one entry", () => {
@@ -50,6 +53,20 @@ describe("dial wheel", () => {
     expect(notch(1)).toBe(1);
     expect(notch(-3)).toBe(-3);
     expect(dialWheelUnits({ deltaY: -9, deltaMode: 1, precise: false })).toBe(-3);
+  });
+
+  it("gives a coarse source a whole entry on its first event", () => {
+    expect(100 - scroll([-0.1, -0.1], 100, false)).toBe(1);
+    expect(100 - scroll([-0.05, -0.05], 100)).toBe(0);
+  });
+
+  it("gives at the ends, less the further it is pushed", () => {
+    const end = dialScroll({ pos: 0, direction: -1 }, -3, 204, true);
+    expect(end).toMatchObject({ pos: 0, overshoot: -3 });
+    const once = dialBounce(0, end.overshoot);
+    expect(once).toBe(-0.5);
+    expect(dialBounce(once, end.overshoot)).toBeGreaterThan(once * 2);
+    expect(dialBounce(-1.6, -3)).toBe(-1.6);
   });
 
   it("stops at both ends", () => {

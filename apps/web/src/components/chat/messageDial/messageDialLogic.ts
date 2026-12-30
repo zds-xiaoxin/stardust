@@ -67,12 +67,40 @@ export interface DialTravel {
   readonly direction: number;
 }
 
-/** Adds one wheel event. The first event of a new direction is always worth a whole entry. */
-export function dialScroll(travel: DialTravel, units: number, count: number): DialTravel {
+/**
+ * Adds one wheel event. A trackpad is followed exactly; anything coarser is worth a whole entry
+ * on the first event of a new direction. `overshoot` is what ran past an end.
+ */
+export function dialScroll(
+  travel: DialTravel,
+  units: number,
+  count: number,
+  precise: boolean,
+): DialTravel & { readonly overshoot: number } {
   const direction = Math.sign(units);
-  if (direction === 0) return travel;
-  const step = direction !== travel.direction && Math.abs(units) < 1 ? direction : units;
-  return { pos: clamp(travel.pos + step, 0, count - 1), direction };
+  if (direction === 0) return { ...travel, overshoot: 0 };
+  const step =
+    !precise && direction !== travel.direction && Math.abs(units) < 1 ? direction : units;
+  const wanted = travel.pos + step;
+  const pos = clamp(wanted, 0, count - 1);
+  return { pos, direction, overshoot: wanted - pos };
+}
+
+/** A trackpad nudge past this much of an entry goes on to the next one. */
+const NUDGE_ENTRIES = 0.12;
+
+/** The entry the dial rests on once the hand stops, having started the gesture at `from`. */
+export function dialRest(pos: number, from: number, count: number, precise: boolean): number {
+  const moved = pos - from;
+  return precise && Math.abs(moved) < 1 && Math.abs(moved) > NUDGE_ENTRIES
+    ? clamp(from + Math.sign(moved), 0, count - 1)
+    : Math.round(pos);
+}
+
+/** The give at either end: how far the strip is pushed past it, in entries. */
+export function dialBounce(over: number, overshoot: number): number {
+  const push = Math.sign(overshoot) * Math.min(Math.abs(overshoot), 1);
+  return over + push * 0.5 * Math.max(0, 1 - Math.abs(over) / 1.6);
 }
 
 /** `value` part of the way to `target` after `dt` ms, with time constant `tau`. */
