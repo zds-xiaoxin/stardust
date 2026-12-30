@@ -50,6 +50,20 @@
   font-size: 13px;
   font-weight: 600;
 }
+/* Outside Chinese the name and level share a line and the capsule, at its own size, sits below. */
+.gx[data-stacked] .gx-row {
+  height: auto;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  row-gap: 4px;
+}
+.gx[data-stacked] .gx-v {
+  padding-right: 4px;
+}
+.gx[data-stacked] .gx-stage {
+  grid-area: 2 / 1 / 3 / -1;
+  justify-self: center;
+}
 .gx-stage {
   --gx-at: var(--gx-pos, var(--gx-stop));
   --gx-center: calc(var(--gx-inset) + (100cqw - 2 * var(--gx-inset)) * var(--gx-at));

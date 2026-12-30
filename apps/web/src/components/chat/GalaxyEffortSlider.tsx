@@ -3,6 +3,7 @@ import { LightbulbIcon } from "~/components/stardust-icons";
 import { createPortal } from "react-dom";
 import { isElectron } from "../../env";
 import { useEffect, useState, useRef, type CSSProperties, type PointerEvent } from "react";
+import { readUiLocale } from "~/i18n";
 import { useUiText } from "~/i18n/useUiText";
 import { useRenderedAppearance } from "../../hooks/useTheme";
 import type { CosmicEffortOption } from "./CosmicEffortSlider";
@@ -111,7 +112,13 @@ export function GalaxyEffortSlider({
   }
 
   return (
-    <div className="gx" data-mode={appearance} data-lv={level}>
+    <div
+      className="gx"
+      data-mode={appearance}
+      data-lv={level}
+      // Chinese words fit beside the capsule; longer ones take their own line above it.
+      data-stacked={readUiLocale() === "zh-CN" ? undefined : ""}
+    >
       <div className="gx-row">
         <span className="gx-t">
           <LightbulbIcon className="gx-ico" strokeWidth={1.9} aria-hidden />

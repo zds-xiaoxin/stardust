@@ -1661,6 +1661,25 @@ html:root [data-v9-mp-strip] [data-v9-mp-tab] {
     color 160ms,
     background-color 160ms;
 }
+/* Longer words than Chinese: the segments drop below 「Permissions」 instead of cutting it off,
+   and a segment that still has no room wraps its own words. */
+[data-picker-speed-access]:not([data-compact]) [data-v9-perm-row] {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+[data-picker-speed-access]:not([data-compact]) [data-v9-perm-label] {
+  flex: none;
+}
+[data-picker-speed-access]:not([data-compact]) [data-composer-permissions-segment] {
+  flex: 1 0 auto;
+  max-width: 100%;
+}
+[data-picker-speed-access]:not([data-compact]) [data-composer-permission-option] {
+  flex-shrink: 1;
+  height: auto;
+  min-height: 25px;
+  white-space: normal;
+}
 /* The two groups share a baseline in the normal three-permission picker. */
 [data-picker-speed-access][data-compact]:has([data-picker-speed]):not(:has(button:nth-of-type(4))) {
   flex-wrap: nowrap;
