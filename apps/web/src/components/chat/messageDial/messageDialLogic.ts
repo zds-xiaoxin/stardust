@@ -13,94 +13,73 @@ const DIAL_MIN_WIDTH = 10;
 const DIAL_MAX_WIDTH = 40;
 const DIAL_GAP = 6;
 
-export function dialWindowStart(selected: number, count: number, ticks: number): number {
-  return Math.max(0, Math.min(count - ticks, selected - (ticks >> 1)));
+const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+
+/** The entry tick `k` stands for while the dial rests: the whole thread, evenly spread. */
+export function dialSpread(k: number, count: number, ticks: number): number {
+  return ticks < 2 ? 0 : Math.round((k * (count - 1)) / (ticks - 1));
 }
 
-export function dialTick(input: {
-  readonly index: number;
-  readonly start: number;
-  readonly ticks: number;
-  readonly selected: number;
-  readonly open: boolean;
-  readonly width: number;
-}): { readonly width: number; readonly opacity: number } {
-  const current = input.index === input.selected;
-  if (!input.open) {
-    return {
-      width: Math.min(current ? 14 : 8, input.width - (current ? 4 : 6)),
-      opacity: current ? 0.85 : 0.22,
-    };
-  }
-  const middle = (input.ticks - 1) / 2;
-  const distance = Math.min(1, Math.abs(input.index - input.start - middle) / (middle + 1));
-  const max = input.width - 6;
-  return current
-    ? { width: max, opacity: 1 }
-    : {
-        width: max * 0.82 * Math.sqrt(1 - distance * distance * 0.8),
-        opacity: 0.62 - 0.45 * distance,
-      };
+/** The resting tick nearest to an entry. */
+export function dialTickOf(index: number, count: number, ticks: number): number {
+  return count < 2 ? 0 : Math.round((index * (ticks - 1)) / (count - 1));
 }
 
-export interface WheelState {
-  readonly sum: number;
-  readonly last: number;
-  readonly shrinking: number;
-  readonly lastAt: number;
-  readonly steppedAt: number;
+// How far round the drum the ends of the strip are, in radians.
+const DIAL_TURN = 1.06;
+const turnAt = (u: number, ticks: number) => clamp(((u * 2) / ticks - 1) * DIAL_TURN, -1.5, 1.5);
+
+/** Where position `u` of a `ticks` long strip sits, in px: a drum, open in the middle. */
+export function dialY(u: number, ticks: number): number {
+  return ((ticks * DIAL_TICK_STEP) / 2) * (1 + Math.sin(turnAt(u, ticks)) / Math.sin(DIAL_TURN));
 }
-export const IDLE_WHEEL: WheelState = {
-  sum: 0,
-  last: 0,
-  shrinking: 0,
-  lastAt: -Infinity,
-  steppedAt: -Infinity,
-};
+
+/** How much of a tick at `u` faces the reader: 1 in the middle, less towards the ends. */
+export function dialFacing(u: number, ticks: number): number {
+  return Math.cos(turnAt(u, ticks));
+}
+
 const TRACKPAD_PIXELS_PER_STEP = 48;
-const TRACKPAD_STEP_INTERVAL_MS = 60;
-const GESTURE_GAP_MS = 140;
-// A trackpad that keeps slowing for this many events is coasting after the fingers left.
-const COASTING_EVENTS = 4;
+const MOUSE_DELTA_PER_NOTCH = 120;
 
 /**
- * How far one wheel event moves the dial. A mouse notch is one entry however large its delta;
- * a trackpad needs 48px per entry, moves at most one per event and interval, and stops
- * counting once it coasts, so a flick cannot spin through the thread.
+ * How many entries one wheel event is worth, fractions included. Nothing is throttled or
+ * dropped, so a flick travels as far as the system's inertia carries it.
  */
-export function dialWheelStep(
-  state: WheelState,
-  event: { readonly delta: number; readonly precise: boolean; readonly at: number },
-): { readonly state: WheelState; readonly step: -1 | 0 | 1 } {
-  const direction = Math.sign(event.delta) as -1 | 0 | 1;
-  if (direction === 0) return { state, step: 0 };
-  if (!event.precise) return { state: { ...IDLE_WHEEL, lastAt: event.at }, step: direction };
-  const size = Math.abs(event.delta);
-  const fresh =
-    event.at - state.lastAt > GESTURE_GAP_MS ||
-    Math.sign(state.last) !== direction ||
-    size > Math.abs(state.last) * 1.4 + 2;
-  const shrinking = fresh ? 0 : size < Math.abs(state.last) ? state.shrinking + 1 : state.shrinking;
-  const coasting = shrinking >= COASTING_EVENTS;
-  const sum = coasting ? 0 : (fresh ? 0 : state.sum) + event.delta;
-  const step =
-    Math.abs(sum) >= TRACKPAD_PIXELS_PER_STEP &&
-    event.at - state.steppedAt >= TRACKPAD_STEP_INTERVAL_MS
-      ? direction
-      : 0;
-  return {
-    state: {
-      // What a throttled or oversized event leaves over never adds up to a second step.
-      sum: step
-        ? Math.sign(sum) * Math.min(Math.abs(sum) - TRACKPAD_PIXELS_PER_STEP, 24)
-        : Math.sign(sum) * Math.min(Math.abs(sum), TRACKPAD_PIXELS_PER_STEP),
-      last: event.delta,
-      shrinking,
-      lastAt: event.at,
-      steppedAt: step ? event.at : state.steppedAt,
-    },
-    step,
-  };
+export function dialWheelUnits(event: {
+  readonly deltaY: number;
+  readonly deltaMode: number;
+  readonly wheelDeltaY?: number | undefined;
+  readonly precise: boolean;
+}): number {
+  const direction = Math.sign(event.deltaY);
+  const notches = (size: number) => direction * Math.max(1, Math.round(size));
+  if (event.deltaMode !== 0) return notches(Math.abs(event.deltaY) / 3);
+  if (!event.precise && event.wheelDeltaY)
+    return notches(Math.abs(event.wheelDeltaY) / MOUSE_DELTA_PER_NOTCH);
+  return event.deltaY / TRACKPAD_PIXELS_PER_STEP;
+}
+
+export interface DialTravel {
+  /** Where the input has got to, in entries, fractions included. */
+  readonly pos: number;
+  /** The direction of the gesture in progress, or 0 between gestures. */
+  readonly direction: number;
+}
+
+/** Adds one wheel event. The first event of a new direction is always worth a whole entry. */
+export function dialScroll(travel: DialTravel, units: number, count: number): DialTravel {
+  const direction = Math.sign(units);
+  if (direction === 0) return travel;
+  const step = direction !== travel.direction && Math.abs(units) < 1 ? direction : units;
+  return { pos: clamp(travel.pos + step, 0, count - 1), direction };
+}
+
+/** `value` part of the way to `target` after `dt` ms, with time constant `tau`. */
+export function dialEase(value: number, target: number, dt: number, tau: number): number {
+  return Math.abs(target - value) < 0.002
+    ? target
+    : value + (target - value) * (1 - Math.exp(-dt / tau));
 }
 
 /** Each message id, a report's included, to the entry it belongs to. */

@@ -110,7 +110,14 @@ const dialOf = (screen: Awaited<ReturnType<typeof show>>) =>
 
 const wheel = (node: HTMLElement, deltaY: number) =>
   act(() => {
-    const event = new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true });
+    const box = node.getBoundingClientRect();
+    const event = new WheelEvent("wheel", {
+      deltaY,
+      // The pointer rests at the foot of the strip, on the tick for the newest message.
+      clientY: box.bottom - 2,
+      bubbles: true,
+      cancelable: true,
+    });
     // Chrome reports a mouse notch as a multiple of 120 unrelated to deltaY.
     Object.defineProperty(event, "wheelDeltaY", { value: -Math.sign(deltaY) * 120 });
     node.dispatchEvent(event);
@@ -139,11 +146,13 @@ describe("MessageDial", () => {
     expect(selected(dial)).toBe(28);
     expect(viewport.scrollTop).toBe(scrollTop);
     const card = screen.find("[data-message-dial-card]")!;
-    expect(card.textContent).toContain("第 27 个需求要处理一下");
-    // Three before the selection and the two that follow it.
-    expect(card.querySelectorAll("button")).toHaveLength(6);
+    const main = () =>
+      Array.from(card.querySelectorAll<HTMLElement>("[data-dial-main]")).find(
+        (node) => node.style.transform === "translateY(0px)",
+      );
+    await vi.waitFor(() => expect(main()?.textContent).toContain("第 27 个需求要处理一下"));
 
-    await act(() => card.querySelectorAll("button")[3]!.click());
+    await act(() => main()!.click());
     await vi.waitFor(() => expect(rowTop(screen, "user-27")).toBeCloseTo(24, -1));
     await vi.waitFor(() =>
       expect(
@@ -153,6 +162,42 @@ describe("MessageDial", () => {
     // The timeline is hidden only while the jump is on its way.
     expect(viewport.style.opacity).toBe("");
     expect(selected(dial)).toBe(28);
+  });
+
+  it("slides the ticks, not the card, and only counts what is left to read", async () => {
+    await using screen = await show(
+      <MessagesTimeline {...baseProps()} timelineEntries={turns(0, 60)} />,
+    );
+    const dial = await dialOf(screen);
+    await vi.waitFor(() => expect(selected(dial)).toBe(60));
+    const card = screen.find("[data-message-dial-card]")!;
+    await wheel(dial, -100);
+    const top = card.style.top;
+    for (let notch = 0; notch < 9; notch++) await wheel(dial, -100);
+    expect(selected(dial)).toBe(50);
+    expect(screen.find("[data-dial-before]")!.textContent).toBe("49");
+    expect(screen.find("[data-dial-after]")!.textContent).toBe("10");
+    expect(card.style.top).toBe(top);
+    expect(card.offsetHeight).toBe(264);
+  });
+
+  it("gives a short thread one still tick per message and moves the marker", async () => {
+    await using screen = await show(
+      <MessagesTimeline {...baseProps()} timelineEntries={turns(0, 5)} />,
+    );
+    const dial = await dialOf(screen);
+    await vi.waitFor(() => expect(selected(dial)).toBe(5));
+    const ticks = () =>
+      Array.from(dial.querySelectorAll<HTMLElement>("[data-dial-tick]")).slice(0, 5);
+    const at = () => ticks().map((node) => node.style.transform.split(" scaleX")[0]);
+    const resting = at();
+    const mark = dial.querySelector<HTMLElement>("[data-dial-mark]")!;
+    await wheel(dial, -100);
+    const marked = mark.style.transform;
+    await wheel(dial, -100);
+    await vi.waitFor(() => expect(mark.style.transform).not.toBe(marked));
+    expect(at()).toEqual(resting);
+    expect(selected(dial)).toBe(3);
   });
 
   it("pages back to a message that is not loaded, then stays on it", async () => {

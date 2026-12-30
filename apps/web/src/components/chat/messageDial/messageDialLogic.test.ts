@@ -2,50 +2,77 @@ import { MessageId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  dialFacing,
   dialFilterRows,
-  dialWheelStep,
-  dialWindowStart,
-  IDLE_WHEEL,
+  dialScroll,
+  dialSpread,
+  dialTickOf,
+  dialWheelUnits,
+  dialY,
   placeDial,
   type OutlineEntry,
-  type WheelState,
 } from "./messageDialLogic";
 
-function spin(deltas: ReadonlyArray<number>, precise: boolean, interval = 16) {
-  let state: WheelState = IDLE_WHEEL;
-  let moved = 0;
-  deltas.forEach((delta, at) => {
-    const next = dialWheelStep(state, { delta, precise, at: 1_000 + at * interval });
-    state = next.state;
-    moved += next.step;
+// The same wheel events the approved sample page was measured with.
+const FLICK = [
+  2, 6, 14, 28, 44, 52, 50, 44, 38, 33, 28, 24, 20, 17, 14, 12, 10, 8, 7, 6, 5, 4, 3, 2, 2, 1, 1,
+];
+const NUDGE = [2, 3, 4, 3, 2];
+
+function scroll(units: ReadonlyArray<number>, from: number, count = 204) {
+  const travel = units.reduce((state, step) => dialScroll(state, step, count), {
+    pos: from,
+    direction: 0,
   });
-  return moved;
+  return Math.round(travel.pos);
 }
 
-describe("dialWheelStep", () => {
-  it("moves one entry per mouse notch whatever its delta", () => {
-    expect(spin([4, 4.0002, 120, 320], false)).toBe(4);
-    expect(spin([-100, -100], false)).toBe(-2);
+const trackpad = (deltas: ReadonlyArray<number>) =>
+  deltas.map((delta) => dialWheelUnits({ deltaY: -delta, deltaMode: 0, precise: true }));
+
+describe("dial wheel", () => {
+  it("lets a flick travel with all of its inertia", () => {
+    expect(100 - scroll(trackpad(FLICK), 100)).toBe(11);
   });
 
-  it("needs 48px of trackpad travel per entry", () => {
-    expect(spin(Array(11).fill(4), true)).toBe(0);
-    expect(spin(Array(24).fill(4), true)).toBe(2);
+  it("answers a nudge with one entry", () => {
+    expect(100 - scroll(trackpad(NUDGE), 100)).toBe(1);
   });
 
-  it("does not spin through the thread on an inertial flick", () => {
-    const flick = [8, 24, 60, 110, ...Array.from({ length: 60 }, (_, i) => 100 * 0.94 ** i)];
-    // The momentum tail alone travels well over a thousand pixels.
-    expect(spin(flick, true)).toBeGreaterThan(0);
-    expect(spin(flick, true)).toBeLessThanOrEqual(3);
+  it("counts mouse notches, several in one event included", () => {
+    const notch = (notches: number) =>
+      dialWheelUnits({
+        deltaY: 4 * notches,
+        deltaMode: 0,
+        wheelDeltaY: -120 * notches,
+        precise: false,
+      });
+    expect(notch(1)).toBe(1);
+    expect(notch(-3)).toBe(-3);
+    expect(dialWheelUnits({ deltaY: -9, deltaMode: 1, precise: false })).toBe(-3);
   });
 
-  it("answers again right after a flick when the fingers push back", () => {
-    let state: WheelState = IDLE_WHEEL;
-    [60, 50, 40, 30, 20, 10].forEach((delta, at) => {
-      state = dialWheelStep(state, { delta, precise: true, at: at * 16 }).state;
-    });
-    expect(dialWheelStep(state, { delta: -60, precise: true, at: 200 }).step).toBe(-1);
+  it("stops at both ends", () => {
+    expect(scroll([-500], 3)).toBe(0);
+    expect(scroll([500], 3)).toBe(203);
+  });
+});
+
+describe("dial strip", () => {
+  it("spreads the resting ticks over the whole thread", () => {
+    expect([0, 10, 19].map((k) => dialSpread(k, 224, 20))).toEqual([0, 117, 223]);
+    expect(dialTickOf(223, 224, 20)).toBe(19);
+    expect(dialTickOf(0, 224, 20)).toBe(0);
+    expect(dialSpread(3, 5, 5)).toBe(3);
+  });
+
+  it("is open in the middle and dense and faint towards the ends", () => {
+    const gap = (u: number) => dialY(u + 1, 20) - dialY(u, 20);
+    expect(gap(10)).toBeGreaterThan(gap(0) * 1.5);
+    expect(dialFacing(10, 20)).toBe(1);
+    expect(dialFacing(0, 20)).toBeLessThan(0.5);
+    expect(dialY(0, 20)).toBeCloseTo(0);
+    expect(dialY(20, 20)).toBeCloseTo(220);
   });
 });
 
@@ -141,10 +168,4 @@ describe("placeDial", () => {
     expect(placed.top - 48).toBeGreaterThanOrEqual(card.bottom);
     expect(placed.top + placed.ticks * 11 + 20).toBeLessThanOrEqual(580);
   });
-});
-
-it("centres the window on the selection and stops at the ends", () => {
-  expect(dialWindowStart(100, 224, 20)).toBe(90);
-  expect(dialWindowStart(0, 224, 20)).toBe(0);
-  expect(dialWindowStart(223, 224, 20)).toBe(204);
 });

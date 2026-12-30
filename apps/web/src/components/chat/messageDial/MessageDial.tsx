@@ -29,16 +29,14 @@ import { DialTag, MessageDialFilter } from "./MessageDialFilter";
 import {
   DIAL_TICK_STEP,
   dialEntryIndex,
-  dialTick,
-  dialWheelStep,
-  dialWindowStart,
-  IDLE_WHEEL,
+  dialWheelUnits,
   isPreciseWheel,
   placeDial,
   type DialPlacement,
   type OutlineEntry,
 } from "./messageDialLogic";
 import { registerMessageDial, useMessageDialStore } from "./messageDialStore";
+import { DIAL_CARD_HEIGHT, DIAL_MAIN_HEIGHT, DIAL_SIDE_HEIGHT, DialView } from "./messageDialView";
 import { useDayName } from "./useDayName";
 
 const OPEN_DELAY_MS = 110;
@@ -48,8 +46,9 @@ const FLASH_MS = 1_600;
 const VEIL_LIMIT_MS = 1_500;
 /** Space kept above a message the dial jumped to. */
 export const DIAL_TARGET_OFFSET = 24;
-const NEAR = [-3, -2, -1, 1, 2, 3] as const;
-const NEAR_OPACITY = [1, 0.9, 0.78, 0.66];
+// Rows each window of the card holds: what it shows, and what is sliding in or out.
+const SIDE_ROWS = [0, 1, 2, 3, 4] as const;
+const MAIN_ROWS = [0, 1, 2] as const;
 // Things that float over the chat and can be clicked; the dial goes around them.
 const OBSTACLES =
   '[data-thread-details-panel="inline"]:not([inert]) [data-thread-details-card], [data-thread-find-bar], [data-preview-mini-player], .html-preview-lane';
@@ -198,7 +197,6 @@ export function MessageDial(props: MessageDialProps) {
   const narrow = layout.width > 0 && layout.width < 440;
 
   const [open, setOpen] = useState(false);
-  const [selection, setSelection] = useState(0);
   const [pinned, setPinned] = useState<number | null>(null);
   const [filtering, setFiltering] = useState(false);
   const [pending, setPending] = useState<{ id: string; index: number } | null>(null);
@@ -208,29 +206,40 @@ export function MessageDial(props: MessageDialProps) {
     count - 1,
     Math.max(0, pinned ?? (props.atEnd ? count - 1 : (reading ?? count - 1))),
   );
-  const selected = open ? Math.min(selection, count - 1) : current;
   const ticks = placement?.ticks ?? 0;
-  const start = dialWindowStart(selected, count, ticks);
+  const [view] = useState(() => new DialView());
 
   const timers = useRef<{ open?: number; close?: number }>({});
   const clearTimers = () => {
     window.clearTimeout(timers.current.open);
     window.clearTimeout(timers.current.close);
   };
-  const openNow = () => {
+  const slotAt = (clientY: number) => {
+    const box = dialRef.current?.getBoundingClientRect();
+    return box
+      ? Math.max(0, Math.min(ticks - 1, Math.floor((clientY - box.top) / DIAL_TICK_STEP)))
+      : 0;
+  };
+  const openAt = (slot: number) => {
     clearTimers();
-    if (open) return;
     measure();
-    setSelection(current);
+    view.openAt(slot);
+    setOpen(true);
+  };
+  const openOnRead = () => {
+    clearTimers();
+    measure();
+    view.openOnRead();
     setOpen(true);
   };
   const close = () => {
     clearTimers();
+    view.close();
     setOpen(false);
   };
   const closeSoon = () => {
     clearTimers();
-    timers.current.close = window.setTimeout(() => setOpen(false), CLOSE_DELAY_MS);
+    timers.current.close = window.setTimeout(close, CLOSE_DELAY_MS);
   };
 
   const unsubscribeRef = useRef<(() => void) | null>(null);
@@ -270,15 +279,15 @@ export function MessageDial(props: MessageDialProps) {
       veilRef.current?.node.style.removeProperty("opacity");
       unsubscribeRef.current?.();
       releaseRef.current?.();
+      view.destroy();
     },
-    [],
+    [view],
   );
 
   const jump = (entryIndex: number, messageId: string) => {
     close();
     setFiltering(false);
     setPinned(entryIndex);
-    setSelection(entryIndex);
     const viewport = props.viewportRef.current;
     viewport?.navigate({ releasesFollow: true });
     unsubscribeRef.current?.();
@@ -389,21 +398,23 @@ export function MessageDial(props: MessageDialProps) {
   };
 
   const step = (delta: number) => {
-    openNow();
-    setSelection((value) => Math.max(0, Math.min(count - 1, (open ? value : current) + delta)));
+    if (!view.open) openOnRead();
+    view.step(delta);
   };
-  const wheelRef = useRef(IDLE_WHEEL);
   const onWheel = useEffectEvent((event: WheelEvent) => {
     if (event.ctrlKey) return;
     event.preventDefault();
-    const next = dialWheelStep(wheelRef.current, {
-      delta: event.deltaY,
-      precise: isPreciseWheel(event),
-      at: event.timeStamp,
-    });
-    wheelRef.current = next.state;
-    if (next.step !== 0) step(next.step);
-    else openNow();
+    if (event.deltaY === 0 || !placement) return;
+    clearTimers();
+    if (!view.open) openAt(slotAt(event.clientY));
+    view.scroll(
+      dialWheelUnits({
+        deltaY: event.deltaY,
+        deltaMode: event.deltaMode,
+        wheelDeltaY: (event as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY,
+        precise: isPreciseWheel(event),
+      }),
+    );
   });
   // Only the dial and its card listen, so scrolling the messages costs nothing extra.
   const [attachWheel] = useState(() => (node: HTMLElement | null) => {
@@ -458,50 +469,54 @@ export function MessageDial(props: MessageDialProps) {
       ?.threadFind === true;
 
   const cardRef = useRef<HTMLDivElement | null>(null);
-  const mainRef = useRef<HTMLButtonElement | null>(null);
-  const entry = entries[selected];
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- positions the card beside its tick from measured heights
+  const layerRef = useRef<HTMLDivElement | null>(null);
+  const describe = (entry: OutlineEntry) => {
+    const { title, tag } = outlineTitle(entry, attachmentLabel);
+    const reports =
+      entry.reports.length > 0
+        ? ` · ${gt("More task reports: {count}", { count: entry.reports.length })}`
+        : "";
+    return {
+      title,
+      tag,
+      summary: outlineSummary(entry, title) || (tag ? gt("The result of your reply") : ""),
+      meta: `${dayName(entry.at)} ${formatShortTimestamp(entry.at, props.timestampFormat, locale)}${reports}`,
+    };
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the latest messages and freshly rendered nodes to the animation, which writes them itself
   useLayoutEffect(() => {
-    const card = cardRef.current;
-    const main = mainRef.current;
-    if (!card || !main || !placement) return;
-    // The selected message sits beside its tick.
-    const tick = placement.top + (selected - start) * DIAL_TICK_STEP + DIAL_TICK_STEP / 2;
-    const top = tick - (main.offsetTop + main.offsetHeight / 2);
-    const lowest = layout.height - props.bottomInset - card.offsetHeight - 8;
-    card.style.top = `${Math.round(Math.max(8, Math.min(lowest, top)))}px`;
+    view.update(
+      {
+        entries,
+        ticks,
+        read: Math.max(0, current),
+        top: placement?.top ?? 0,
+        cardFloor: layout.height - props.bottomInset - 8,
+        describe,
+      },
+      layerRef.current,
+    );
   });
+  const jumpTo = (index: number) => {
+    const target = entries[index];
+    if (target) jump(index, target.id);
+  };
+  const jumpFromCard = (event: { currentTarget: HTMLElement }) => {
+    const index = event.currentTarget.dataset["dialIndex"];
+    if (index !== undefined) jumpTo(Number(index));
+  };
 
   if (count < 2 || narrow || (!shown && !filtering && !pending)) return null;
 
-  const title = entry ? outlineTitle(entry, attachmentLabel) : null;
-  const near = (offset: number) => {
-    const other = entries[selected + offset];
-    if (!other) return null;
-    return (
-      <button
-        key={offset}
-        type="button"
-        tabIndex={-1}
-        className="flex h-7 w-full items-center rounded-lg px-2.5 text-left hover:bg-foreground/5 hover:opacity-100!"
-        style={{ opacity: NEAR_OPACITY[Math.abs(offset)] }}
-        onClick={() => jump(selected + offset, other.id)}
-      >
-        <span className="min-w-0 flex-1 truncate">
-          {outlineTitle(other, attachmentLabel).title}
-        </span>
-      </button>
-    );
-  };
   // Beside the dial, so the filter opens where the hand already is.
   const filterRight =
     placement && layout.width - placement.right >= 320 ? Math.max(12, placement.right) : 12;
-  const above = start;
-  const below = count - start - ticks;
-  const mid = start + ticks;
-
   return (
-    <div className="pointer-events-none absolute inset-0 z-30" data-message-dial-layer>
+    <div
+      ref={layerRef}
+      className="pointer-events-none absolute inset-0 z-30"
+      data-message-dial-layer
+    >
       {placement ? (
         <div
           ref={(node) => {
@@ -514,8 +529,6 @@ export function MessageDial(props: MessageDialProps) {
           aria-orientation="vertical"
           aria-valuemin={1}
           aria-valuemax={count}
-          aria-valuenow={selected + 1}
-          aria-valuetext={title?.title}
           data-message-dial
           data-open={open || undefined}
           className="pointer-events-auto absolute cursor-pointer select-none rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset"
@@ -525,11 +538,17 @@ export function MessageDial(props: MessageDialProps) {
             width: placement.width,
             height: ticks * DIAL_TICK_STEP,
           }}
-          onPointerEnter={(event) => {
-            if (event.buttons !== 0) return;
-            clearTimers();
-            if (!open && !filtering)
-              timers.current.open = window.setTimeout(openNow, OPEN_DELAY_MS);
+          onPointerEnter={clearTimers}
+          onPointerMove={(event) => {
+            const slot = slotAt(event.clientY);
+            if (view.open) {
+              // Only a pointer that really moved takes over from the wheel.
+              if (event.movementY !== 0) view.point(slot);
+              return;
+            }
+            window.clearTimeout(timers.current.open);
+            if (event.buttons === 0 && !filtering)
+              timers.current.open = window.setTimeout(() => openAt(slot), OPEN_DELAY_MS);
           }}
           onPointerLeave={closeSoon}
           onFocus={(event) => {
@@ -537,20 +556,15 @@ export function MessageDial(props: MessageDialProps) {
               event.target === event.currentTarget &&
               event.currentTarget.matches(":focus-visible")
             )
-              openNow();
+              openOnRead();
           }}
           onBlur={(event) => {
             if (!event.currentTarget.matches(":hover") && !cardRef.current?.matches(":hover"))
               close();
           }}
           onClick={(event) => {
-            const at = Math.floor(
-              (event.clientY - event.currentTarget.getBoundingClientRect().top) / DIAL_TICK_STEP,
-            );
-            const target = entries[start + at];
-            if (at < 0 || at >= ticks || !target) return;
-            if (!open) openNow();
-            else jump(start + at, target.id);
+            if (!view.open) openAt(slotAt(event.clientY));
+            else jumpTo(view.index);
           }}
           onKeyDown={(event) => {
             if (event.target !== event.currentTarget) return;
@@ -559,8 +573,8 @@ export function MessageDial(props: MessageDialProps) {
             } else if (event.key === "Home" || event.key === "End") {
               step(event.key === "Home" ? -count : count);
             } else if (event.key === "Enter" || event.key === " ") {
-              if (open && entry) jump(selected, entry.id);
-              else openNow();
+              if (view.open) jumpTo(view.index);
+              else openOnRead();
             } else if (event.key === "Escape" && open) {
               close();
             } else return;
@@ -568,103 +582,127 @@ export function MessageDial(props: MessageDialProps) {
             event.stopPropagation();
           }}
         >
-          <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
-            <div
-              className="absolute inset-x-0 top-0 transition-transform duration-150 ease-out motion-reduce:transition-none"
-              style={{ transform: `translateY(${-start * DIAL_TICK_STEP}px)` }}
-            >
-              {entries.slice(Math.max(0, start - 6), mid + 6).map((item, offset) => {
-                const index = Math.max(0, start - 6) + offset;
-                const tick = dialTick({
-                  index,
-                  start,
-                  ticks,
-                  selected,
-                  open,
-                  width: placement.width,
-                });
-                return (
-                  <span
-                    key={item.id}
-                    className={cn(
-                      "absolute right-1 w-8 origin-right rounded-full bg-foreground transition-[transform,opacity] duration-150 ease-out motion-reduce:transition-none",
-                      index === selected ? "h-[3px]" : "h-0.5",
-                    )}
-                    style={{
-                      top: index * DIAL_TICK_STEP + 4,
-                      transform: `scaleX(${Math.max(2, tick.width) / 32})`,
-                      opacity: tick.opacity,
-                    }}
-                    data-dial-tick
-                    data-current={index === selected || undefined}
-                  />
-                );
-              })}
-            </div>
+          <div className="pointer-events-none absolute inset-0" aria-hidden>
+            {Array.from({ length: ticks + 2 }, (_, k) => (
+              <span
+                key={k}
+                className="absolute inset-x-[12.5%] -top-px h-0.5 origin-center rounded-full bg-foreground opacity-0 will-change-[transform,opacity]"
+                data-dial-tick
+              />
+            ))}
+            <span
+              className="absolute inset-x-[5%] top-0 h-[3px] rounded-full bg-foreground opacity-0 will-change-[transform,opacity]"
+              data-dial-mark
+            />
           </div>
           {open ? (
-            <>
-              <Button
-                aria-label={gt("Filter your messages")}
-                className="absolute right-0 bottom-[calc(100%+22px)]"
-                size="icon-xs"
-                variant="ghost-muted"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  showFilter();
-                }}
-              >
-                <SearchIcon className="size-3.5" />
-              </Button>
-              <span className="pointer-events-none absolute right-0 bottom-[calc(100%+3px)] text-muted-foreground text-xs tabular-nums">
-                {above > 0 ? above : ""}
-              </span>
-              <span className="pointer-events-none absolute top-[calc(100%+3px)] right-0 text-muted-foreground text-xs tabular-nums">
-                {below > 0 ? below : ""}
-              </span>
-            </>
+            <Button
+              aria-label={gt("Filter your messages")}
+              className="absolute right-0 bottom-[calc(100%+22px)]"
+              size="icon-xs"
+              variant="ghost-muted"
+              onClick={(event) => {
+                event.stopPropagation();
+                showFilter();
+              }}
+            >
+              <SearchIcon className="size-3.5" />
+            </Button>
           ) : null}
+          <span
+            className="pointer-events-none absolute inset-x-0 bottom-[calc(100%+3px)] text-center text-muted-foreground text-xs tabular-nums"
+            data-dial-before
+          />
+          <span
+            className="pointer-events-none absolute inset-x-0 top-[calc(100%+3px)] text-center text-muted-foreground text-xs tabular-nums"
+            data-dial-after
+          />
         </div>
       ) : null}
-      {open && placement && entry && title ? (
+      {placement ? (
         <div
           ref={(node) => {
             cardRef.current = node;
             return attachWheel(node);
           }}
-          className="dropdown-glass pointer-events-auto absolute rounded-2xl p-1.5 text-popover-foreground text-sm shadow-xl shadow-black/20"
+          className={cn(
+            "dropdown-glass absolute select-none overflow-hidden rounded-2xl text-popover-foreground text-sm shadow-xl shadow-black/20 transition-[opacity,visibility] duration-150 motion-reduce:transition-none",
+            open ? "pointer-events-auto" : "invisible opacity-0",
+          )}
           style={{
             right: placement.right + placement.width + 8,
             width: Math.min(400, layout.width - placement.right - placement.width - 24),
+            height: DIAL_CARD_HEIGHT,
           }}
           data-message-dial-card
           onPointerEnter={clearTimers}
           onPointerLeave={closeSoon}
         >
-          {NEAR.slice(0, 3).map(near)}
-          <button
-            ref={mainRef}
-            type="button"
-            tabIndex={-1}
-            className="my-0.5 block w-full rounded-xl bg-foreground/5 px-2.5 py-2 text-left"
-            onClick={() => jump(selected, entry.id)}
+          <div
+            className="absolute inset-x-1.5 top-1 overflow-hidden [mask-image:linear-gradient(transparent_-30%,#000_75%)]"
+            style={{ height: DIAL_SIDE_HEIGHT }}
           >
-            <span className="flex items-center gap-1.5 font-semibold">
-              {title.tag ? <DialTag>{title.tag}</DialTag> : null}
-              <span className="min-w-0 flex-1 truncate">{title.title}</span>
-            </span>
-            <span className="mt-0.5 line-clamp-2 text-muted-foreground">
-              {outlineSummary(entry, title.title) ||
-                (title.tag ? gt("The result of your reply") : "")}
-            </span>
-            <span className="mt-1 block text-muted-foreground text-xs">
-              {dayName(entry.at)} {formatShortTimestamp(entry.at, props.timestampFormat, locale)}
-              {entry.reports.length > 0
-                ? ` · ${gt("More task reports: {count}", { count: entry.reports.length })}`
-                : ""}
-            </span>
-          </button>
-          {NEAR.slice(3).map(near)}
+            {SIDE_ROWS.map((row) => (
+              <button
+                key={row}
+                type="button"
+                tabIndex={-1}
+                className="absolute inset-x-0 top-0 flex h-7 items-center rounded-lg px-2.5 text-left opacity-70 will-change-transform hover:bg-foreground/5 hover:opacity-100"
+                onClick={jumpFromCard}
+                data-dial-up
+              >
+                <span className="min-w-0 flex-1 truncate" data-dial-title />
+              </button>
+            ))}
+          </div>
+          <div
+            className="absolute inset-x-1.5 overflow-hidden rounded-xl bg-foreground/5"
+            style={{ top: DIAL_SIDE_HEIGHT + 4, height: DIAL_MAIN_HEIGHT }}
+          >
+            {MAIN_ROWS.map((row) => (
+              <button
+                key={row}
+                type="button"
+                tabIndex={-1}
+                className="absolute inset-x-0 top-0 flex flex-col justify-center px-2.5 text-left will-change-transform"
+                style={{ height: DIAL_MAIN_HEIGHT }}
+                onClick={jumpFromCard}
+                data-dial-main
+              >
+                <span className="flex w-full items-center gap-1.5 font-semibold">
+                  <span className="flex shrink-0" data-dial-tag hidden>
+                    <DialTag> </DialTag>
+                  </span>
+                  <span className="min-w-0 flex-1 truncate" data-dial-title />
+                </span>
+                <span
+                  className="mt-0.5 line-clamp-2 text-muted-foreground text-xs leading-4"
+                  data-dial-summary
+                />
+                <span
+                  className="mt-0.5 w-full truncate text-muted-foreground text-xs leading-4"
+                  data-dial-meta
+                />
+              </button>
+            ))}
+          </div>
+          <div
+            className="absolute inset-x-1.5 bottom-1 overflow-hidden [mask-image:linear-gradient(#000_25%,transparent_130%)]"
+            style={{ height: DIAL_SIDE_HEIGHT }}
+          >
+            {SIDE_ROWS.map((row) => (
+              <button
+                key={row}
+                type="button"
+                tabIndex={-1}
+                className="absolute inset-x-0 top-0 flex h-7 items-center rounded-lg px-2.5 text-left opacity-70 will-change-transform hover:bg-foreground/5 hover:opacity-100"
+                onClick={jumpFromCard}
+                data-dial-down
+              >
+                <span className="min-w-0 flex-1 truncate" data-dial-title />
+              </button>
+            ))}
+          </div>
         </div>
       ) : null}
       {pending && historyControls ? (
