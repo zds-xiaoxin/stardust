@@ -644,7 +644,7 @@ export function MessageDial(props: MessageDialProps) {
         >
           <div
             data-dial-side
-            className="absolute inset-x-1.5 top-1 overflow-hidden [mask-image:linear-gradient(transparent_-30%,#000_75%)]"
+            className="absolute inset-x-1.5 top-1 overflow-hidden [mask-image:linear-gradient(transparent_-30%,#000_75%,#000_calc(100%-8px),transparent_calc(100%-1px))]"
             style={{ height: DIAL_SIDE_HEIGHT }}
           >
             {SIDE_ROWS.map((row) => (
@@ -664,32 +664,35 @@ export function MessageDial(props: MessageDialProps) {
             className="absolute inset-x-1.5 overflow-hidden rounded-xl bg-foreground/5"
             style={{ top: DIAL_SIDE_HEIGHT + 4, height: DIAL_MAIN_HEIGHT }}
           >
-            {MAIN_ROWS.map((row) => (
-              <button
-                key={row}
-                type="button"
-                tabIndex={-1}
-                className="absolute inset-x-0 top-0 flex flex-col justify-center px-2.5 text-left will-change-transform"
-                style={{ height: DIAL_MAIN_HEIGHT }}
-                onClick={jumpFromCard}
-                data-dial-main
-              >
-                <span className="flex w-full items-center gap-1.5 font-semibold">
-                  <span className="flex shrink-0" data-dial-tag hidden>
-                    <DialTag> </DialTag>
+            {/* Half lines fade out before the edge, inside the padding a resting row keeps clear. */}
+            <div className="absolute inset-0 [mask-image:linear-gradient(transparent_2px,#000_9px,#000_calc(100%-9px),transparent_calc(100%-2px))]">
+              {MAIN_ROWS.map((row) => (
+                <button
+                  key={row}
+                  type="button"
+                  tabIndex={-1}
+                  className="absolute inset-x-0 top-0 flex flex-col justify-center px-2.5 text-left will-change-transform"
+                  style={{ height: DIAL_MAIN_HEIGHT }}
+                  onClick={jumpFromCard}
+                  data-dial-main
+                >
+                  <span className="flex w-full items-center gap-1.5 font-semibold">
+                    <span className="flex shrink-0" data-dial-tag hidden>
+                      <DialTag> </DialTag>
+                    </span>
+                    <span className="min-w-0 flex-1 truncate" data-dial-title />
                   </span>
-                  <span className="min-w-0 flex-1 truncate" data-dial-title />
-                </span>
-                <span
-                  className="mt-0.5 line-clamp-2 text-muted-foreground text-xs leading-4"
-                  data-dial-summary
-                />
-                <span
-                  className="mt-0.5 w-full truncate text-muted-foreground text-xs leading-4"
-                  data-dial-meta
-                />
-              </button>
-            ))}
+                  <span
+                    className="mt-0.5 line-clamp-2 text-muted-foreground text-xs leading-4"
+                    data-dial-summary
+                  />
+                  <span
+                    className="mt-0.5 w-full truncate text-muted-foreground text-xs leading-4"
+                    data-dial-meta
+                  />
+                </button>
+              ))}
+            </div>
             <div
               className="pointer-events-none absolute inset-0 flex items-center justify-center font-semibold text-xl tabular-nums opacity-0"
               data-dial-date
@@ -698,7 +701,7 @@ export function MessageDial(props: MessageDialProps) {
           </div>
           <div
             data-dial-side
-            className="absolute inset-x-1.5 bottom-1 overflow-hidden [mask-image:linear-gradient(#000_25%,transparent_130%)]"
+            className="absolute inset-x-1.5 bottom-1 overflow-hidden [mask-image:linear-gradient(transparent_1px,#000_8px,#000_25%,transparent_130%)]"
             style={{ height: DIAL_SIDE_HEIGHT }}
           >
             {SIDE_ROWS.map((row) => (
