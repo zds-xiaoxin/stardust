@@ -2,9 +2,9 @@ import { useWorkdeskCopy } from "../workdesk/useWorkdeskCopy";
 import { readLocalApi } from "../../localApi";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { ModelSelection, OrgBot, OrgBotLook } from "@t3tools/contracts";
+import type { ModelSelection, OrgBot, OrgBotDraft, OrgBotLook } from "@t3tools/contracts";
 import { ChevronRight, PencilIcon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { OrgModelChip } from "../organization/OrgDispatch";
 import { AssistantAvatar } from "../workdesk/AssistantAvatar";
 import { lookColors } from "../workdesk/assistantLooks";
@@ -95,6 +95,7 @@ export function OrcaBotEditorDialog({
   onSubmit,
   onDelete,
   orgBot,
+  onDraft,
   onSubmitOrg,
 }: {
   readonly open: boolean;
@@ -106,6 +107,7 @@ export function OrcaBotEditorDialog({
   readonly onDelete?: (() => void) | undefined;
   /** The server's copy of this Bot; adds model, authority and budget to the form. */
   readonly orgBot?: OrgBot | null;
+  readonly onDraft?: () => Promise<OrgBotDraft | null>;
   readonly onSubmitOrg?: (patch: OrgBotSettingsPatch) => void;
 }) {
   const { choose } = useWorkdeskCopy();
@@ -139,6 +141,20 @@ export function OrcaBotEditorDialog({
   const [memory, setMemory] = useState(start.memory);
   const [keywordsText, setKeywordsText] = useState(start.keywordsText);
   const [projectKeys, setProjectKeys] = useState<string[]>([...(initialBot?.projectKeys ?? [])]);
+  const [drafting, setDrafting] = useState(false);
+  const editedText = useRef(false);
+  const canDraft = onDraft && orgBot && !orgBot.isChief && name === start.name && soul === start.soul &&
+    (!start.role.trim() || start.role.trim() === start.name.trim()) && role === start.role;
+  const fillDraft = async () => {
+    if (!canDraft || drafting) return;
+    editedText.current = false;
+    setDrafting(true);
+    const draft = await onDraft();
+    setDrafting(false);
+    if (!draft || editedText.current) return;
+    setRole(draft.role);
+    if (!start.soul.trim()) setSoul(draft.soul);
+  };
   const [more, setMore] = useState(false);
   const [look, setLook] = useState<OrgBotLook | null>(start.look);
   const [picking, setPicking] = useState(false);
@@ -266,7 +282,7 @@ export function OrcaBotEditorDialog({
               aria-label={choose("名称", "Name")}
               className="min-w-0 flex-1"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => { editedText.current = true; setName(e.target.value); }}
               placeholder={choose("起个名字，例如：视觉总监", "Name, e.g. Art director")}
               autoFocus
             />
@@ -281,13 +297,20 @@ export function OrcaBotEditorDialog({
             />
           ) : null}
           <div className="space-y-1">
-            <label htmlFor="assistant-role" className={label}>
-              {choose("负责什么", "Responsibilities")}
-            </label>
+            <div className="flex items-center justify-between">
+              <label htmlFor="assistant-role" className={label}>
+                {choose("负责什么", "Responsibilities")}
+              </label>
+              {canDraft ? (
+                <Button type="button" size="sm" variant="ghost" className="h-5 text-xs" disabled={drafting} onClick={fillDraft}>
+                  {drafting ? choose("正在写…", "Drafting…") : choose("帮我写", "Draft for me")}
+                </Button>
+              ) : null}
+            </div>
             <Input
               id="assistant-role"
               value={role}
-              onChange={(e) => setRole(e.target.value)}
+              onChange={(e) => { editedText.current = true; setRole(e.target.value); }}
               placeholder={choose("例如：做界面和配图", "For example, design screens and illustrations")}
             />
           </div>
@@ -372,7 +395,7 @@ export function OrcaBotEditorDialog({
                   <Textarea
                     id="assistant-soul"
                     value={soul}
-                    onChange={(e) => setSoul(e.target.value)}
+                    onChange={(e) => { editedText.current = true; setSoul(e.target.value); }}
                     rows={2}
                     placeholder={choose("例如：发布前先停下问我", "For example, ask me before publishing")}
                   />

@@ -136,6 +136,7 @@ const RPC_AGGREGATES = {
   [ORG_WS_METHODS.resultCard]: "organization",
   [ORG_WS_METHODS.answerDecision]: "organization",
   [ORG_WS_METHODS.deleteBot]: "organization",
+  [ORG_WS_METHODS.draftBot]: "organization",
   [ORG_WS_METHODS.upsertBot]: "organization",
   [ORG_WS_METHODS.setDutyActive]: "organization",
   [ORG_WS_METHODS.revokeDuty]: "organization",

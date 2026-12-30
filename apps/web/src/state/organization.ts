@@ -2,6 +2,8 @@ import {
   ORG_WS_METHODS,
   type EnvironmentId,
   type OrgAnswerDecisionInput,
+  type OrgDraftBotInput,
+  type OrgBotDraft,
   type OrgBot,
   type OrgAssignment,
   type OrgDispatchInput,
@@ -54,6 +56,10 @@ export const organizationEnvironment = {
   deleteBot: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:org:delete-bot",
     tag: ORG_WS_METHODS.deleteBot,
+  }),
+  draftBot: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:org:draft-bot",
+    tag: ORG_WS_METHODS.draftBot,
   }),
   upsertBot: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:org:upsert-bot",
@@ -193,6 +199,7 @@ export function useOrgCommands() {
     label: "org answer decision",
   });
   const remove = useAtomCommand(organizationEnvironment.deleteBot, { label: "org delete bot" });
+  const draft = useAtomCommand(organizationEnvironment.draftBot, { label: "org draft bot" });
   const upsert = useAtomCommand(organizationEnvironment.upsertBot, { label: "org upsert bot" });
   const setDuty = useAtomCommand(organizationEnvironment.setDutyActive, {
     label: "org set duty active",
@@ -219,6 +226,14 @@ export function useOrgCommands() {
       run<unknown>((id) => answer({ environmentId: id, input })),
     deleteBot: (botId: string, threadIds: string[]) =>
       run<unknown>((id) => remove({ environmentId: id, input: { botId, threadIds } })),
+    draftBot: async (input: OrgDraftBotInput) => {
+      try {
+        const result = await run<OrgBotDraft | null>((id) => draft({ environmentId: id, input }));
+        return result.ok ? result.value : null;
+      } catch {
+        return null;
+      }
+    },
     upsertBot: (bot: OrgBot) => run<unknown>((id) => upsert({ environmentId: id, input: { bot } })),
     setDutyActive: (dutyId: string, active: boolean) =>
       run<unknown>((id) => setDuty({ environmentId: id, input: { dutyId, active } })),

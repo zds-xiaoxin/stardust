@@ -309,3 +309,22 @@ it("sends null when a stored look is reset", async () => {
   await save();
   expect(onSubmitOrg).toHaveBeenCalledWith({ look: null });
 });
+
+it("only drafts legacy placeholders on request and leaves unsaved typing intact", async () => {
+  using style = styled();
+  const pending = Promise.withResolvers<{role:string;soul:string}>();
+  const onDraft = vi.fn(() => pending.promise);
+  const onSubmitOrg = vi.fn();
+  await using screen = await render(
+    <OrcaBotEditorDialog open onOpenChange={()=>{}} initialBot={{...local,id:"bot"} as never}
+      projects={[]} orgBot={{...server, role:server.name} as never} onSubmit={()=>{}}
+      onSubmitOrg={onSubmitOrg} onDraft={onDraft} />
+  );
+  expect(onDraft).not.toHaveBeenCalled();
+  await userEvent.click(page.getByRole("button",{name:"帮我写"}));
+  await userEvent.fill(page.getByLabelText("负责什么"),"手动改写");
+  pending.resolve({role:"建议职责",soul:"建议方式"});
+  await pending.promise;
+  await save();
+  expect(onSubmitOrg).toHaveBeenCalledWith({role:"手动改写"});
+});

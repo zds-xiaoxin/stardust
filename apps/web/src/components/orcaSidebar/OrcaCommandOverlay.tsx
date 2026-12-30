@@ -79,7 +79,7 @@ export function OrcaCommandOverlay() {
   const text = useUiText();
   const mascotStates = useAssistantMascotStates();
   const m = useMessages();
-  const { choose, name: displayName, text: copyText } = useWorkdeskCopy();
+  const { locale, choose, name: displayName, text: copyText } = useWorkdeskCopy();
   const activePanel = useOrcaBotStore((state) => state.activePanel);
   const setActivePanel = useOrcaBotStore((state) => state.setActivePanel);
   const bots = useOrcaBotStore((state) => state.bots);
@@ -991,7 +991,16 @@ export function OrcaCommandOverlay() {
               void orgCommands
                 .upsertBot({ ...legacyBotToOrgBot(created, new Date().toISOString()), ...org })
                 .then((result) => {
-                  if (result.ok) useWorkdeskStore.getState().selectBot(created.id);
+                  if (!result.ok) return;
+                  useWorkdeskStore.getState().selectBot(created.id);
+                  if (created.role && created.soul) return;
+                  void orgCommands.draftBot({botId: created.id, language: locale, applyOnCreate: true}).then((draft) => {
+                    const local = useOrcaBotStore.getState();
+                    const current = local.bots.find((b) => b.id === created.id);
+                    if (draft && current && current.name === created.name && current.role === created.role && current.soul === created.soul) {
+                      local.updateBot(created.id, draft);
+                    }
+                  });
                 });
             }}
           />

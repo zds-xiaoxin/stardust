@@ -38,6 +38,7 @@ vi.mock(import("../../state/organization"), async (original) => {
   return {
     ...actual,
     useOrgCommands: () => ({
+      draftBot: async () => null,
       previewAssignment: async () => ({ ok: false as const, message: "No preview fixture" }),
       dispatch: async (input: unknown) => {
         calls.dispatch.push(input);

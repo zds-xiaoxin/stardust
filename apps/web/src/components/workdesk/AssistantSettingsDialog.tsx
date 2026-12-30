@@ -23,7 +23,7 @@ export function AssistantSettingsDialog({
   readonly onClose: () => void;
   readonly onDeleted?: () => void;
 }) {
-  const { text: uiText, choose: deskText } = useWorkdeskCopy();
+  const { locale, text: uiText, choose: deskText } = useWorkdeskCopy();
   const projects = useProjects();
   const threads = useVisibleThreadShells();
   const environmentId = usePrimaryEnvironmentId();
@@ -41,6 +41,7 @@ export function AssistantSettingsDialog({
       projects={projects}
       orgBot={bot}
       onSubmit={(input) => updateLocalBot(bot.id, input)}
+      onDraft={() => commands.draftBot({botId: bot.id, language: locale, applyOnCreate: false})}
       onSubmitOrg={(patch) => {
         void commands
           .upsertBot({ ...bot, ...patch, updatedAt: new Date().toISOString() })

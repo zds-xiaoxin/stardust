@@ -463,6 +463,14 @@ export type OrgAnswerDecisionInput = typeof OrgAnswerDecisionInput.Type;
 
 export const OrgDeleteBotInput = Schema.Struct({ botId: Id, threadIds: Schema.Array(Id) });
 export type OrgDeleteBotInput = typeof OrgDeleteBotInput.Type;
+export const OrgDraftBotInput = Schema.Struct({
+  botId: Id,
+  language: Schema.Literals(["zh-CN", "en"]),
+  applyOnCreate: Schema.Boolean,
+});
+export type OrgDraftBotInput = typeof OrgDraftBotInput.Type;
+export const OrgBotDraft = Schema.Struct({ role: ShortText, soul: Text });
+export type OrgBotDraft = typeof OrgBotDraft.Type;
 export const OrgUpsertBotInput = Schema.Struct({
   bot: OrgBot,
 });
@@ -508,6 +516,7 @@ export const ORG_WS_METHODS = {
   resultCard: "org.resultCard",
   answerDecision: "org.answerDecision",
   deleteBot: "org.deleteBot",
+  draftBot: "org.draftBot",
   upsertBot: "org.upsertBot",
   setDutyActive: "org.setDutyActive",
   revokeDuty: "org.revokeDuty",

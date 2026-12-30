@@ -1,3 +1,4 @@
+import { draftAssistant } from "./organization/draftAssistant.ts";
 import { suggestSidebarCategories } from "./textGeneration/SidebarCategorySuggestions.ts";
 import { classifyTurnIntent } from "./textGeneration/TurnIntentClassification.ts";
 import * as DiskSpace from "./diskSpace.ts";
@@ -2428,6 +2429,20 @@ export const layerWsRpc = (
               return yield* organization.deleteBot(botId);
             }),
           ),
+        [ORG_WS_METHODS.draftBot]: (input) =>
+          draftAssistant(input, organization, Effect.fn(function* (prompt: string) {
+            const { textGenerationModelSelection: modelSelection } = yield* serverSettings.getSettings;
+            const instance = yield* providerInstances.getInstance(modelSelection.instanceId);
+            if (!instance) return "";
+            const provider = yield* instance.snapshot.getSnapshot;
+            if (!provider.enabled || provider.status !== "ready" || provider.auth.status === "unauthenticated") return "";
+            const fs = yield* FileSystem.FileSystem;
+            const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "assistant-draft-" });
+            const result = yield* instance.textGeneration.generateTranscriptionPostProcessing({
+              cwd, modelSelection, prompt,
+            });
+            return result.transcription;
+          }, Effect.scoped)),
         [ORG_WS_METHODS.upsertBot]: ({ bot }) => organization.upsertBot(bot),
         [ORG_WS_METHODS.setDutyActive]: org.setDutyActive,
         [ORG_WS_METHODS.revokeDuty]: org.revokeDuty,

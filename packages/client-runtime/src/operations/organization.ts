@@ -4,6 +4,7 @@ import {
   type OrgDispatchInput,
   type OrgAnswerDecisionInput,
   type OrgDeleteBotInput,
+  type OrgDraftBotInput,
   type OrgUpsertBotInput,
   type OrgSetDutyActiveInput,
   type OrgRevokeDutyInput,
@@ -23,6 +24,7 @@ export const organization = {
   answerDecision: (input: OrgAnswerDecisionInput) =>
     requestGuarded(ORG_WS_METHODS.answerDecision, input),
   deleteBot: (input: OrgDeleteBotInput) => requestGuarded(ORG_WS_METHODS.deleteBot, input),
+  draftBot: (input: OrgDraftBotInput) => requestGuarded(ORG_WS_METHODS.draftBot, input),
   upsertBot: (input: OrgUpsertBotInput) => requestGuarded(ORG_WS_METHODS.upsertBot, input),
   setDutyActive: (input: OrgSetDutyActiveInput) =>
     requestGuarded(ORG_WS_METHODS.setDutyActive, input),

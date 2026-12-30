@@ -510,6 +510,8 @@ import {
   OrgSetDutyActiveInput,
   OrgSnapshot,
   OrgDeleteBotInput,
+  OrgDraftBotInput,
+  OrgBotDraft,
   OrgUpsertBotInput,
 } from "./organization.ts";
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
@@ -2578,6 +2580,11 @@ const WsOrgDeleteBotRpc = Rpc.make(ORG_WS_METHODS.deleteBot, {
   success: OrgAck,
   error: OrgRpcError,
 });
+const WsOrgDraftBotRpc = Rpc.make(ORG_WS_METHODS.draftBot, {
+  payload: OrgDraftBotInput,
+  success: Schema.NullOr(OrgBotDraft),
+  error: OrgRpcError,
+});
 const WsOrgUpsertBotRpc = Rpc.make(ORG_WS_METHODS.upsertBot, {
   payload: OrgUpsertBotInput,
   success: OrgAck,
@@ -2814,6 +2821,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrgResultCardRpc,
   WsOrgAnswerDecisionRpc,
   WsOrgDeleteBotRpc,
+  WsOrgDraftBotRpc,
   WsOrgUpsertBotRpc,
   WsOrgSetDutyActiveRpc,
   WsOrgRevokeDutyRpc,
