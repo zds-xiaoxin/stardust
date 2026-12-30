@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
+import { readCustomLocale, syncCustomLocale } from "../../i18n/customLocale";
 import { providerClients } from "./providerDriverMeta";
 import {
   deriveProviderSettingsFields,
@@ -85,6 +86,21 @@ describe("ProviderSettingsForm helpers", () => {
       "binaryPath",
     ]);
     expect(keysFor()).toEqual(["authMethod", "apiKey", "gcpProject", "gcpLocation", "binaryPath"]);
+  });
+
+  it("explains the chief window in both interface languages", () => {
+    const previous = readCustomLocale();
+    const claude = providerClients.get(ProviderDriverKind.make("claudeAgent"))!;
+    const description = () =>
+      deriveProviderSettingsFields(claude).find((field) => field.key === "autoCompactWindow")?.description;
+    try {
+      syncCustomLocale("zh-CN");
+      expect(description()).toContain("总管家在大窗口模型上使用 300,000");
+      syncCustomLocale("en");
+      expect(description()).toContain("chief chats use 300,000");
+    } finally {
+      syncCustomLocale(previous);
+    }
   });
 
   it("does not store a text value its field's schema rejects", () => {

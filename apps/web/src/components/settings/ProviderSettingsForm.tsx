@@ -153,10 +153,6 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string> = new Map([
     msg("Additional CLI arguments passed on session start."),
   ],
   [
-    "Compact after 100,000 to 1,000,000 tokens. Leave empty to use Claude's default.",
-    msg("Compact after 100,000 to 1,000,000 tokens. Leave empty to use Claude's default."),
-  ],
-  [
     "When to compact an idle thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Overrides the default in Providers > Advanced.",
     msg(
       "When to compact an idle thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Overrides the default in Providers > Advanced.",
@@ -258,6 +254,8 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string> = new Map([
 ]);
 
 function packageFieldText(text: string, resolve: MessageResolver): string {
+  if (text === "Set a window of 100,000 to 1,000,000 tokens. If blank, chief chats use 300,000 on larger models. Smaller models and other chats keep Claude's defaults. Compaction starts earlier to reserve space.")
+    return deskText("可设为 100,000 至 1,000,000 个令牌。留空时，总管家在大窗口模型上使用 300,000，小窗口模型和普通会话沿用 Claude 默认值。为预留空间，实际压缩会提前开始。", text);
   if (text === "自动保护订阅额度") return deskText(text, "Protect subscription limits automatically");
   if (text === "独立任务按账号排队；80% 提醒保存进度，90% 请求收尾并暂停新任务。额度未知时等待核对。")
     return deskText(text, "Tasks queue by account. At 80% usage, save your progress. At 90%, active tasks are asked to wrap up and new ones pause. If usage is unknown, tasks wait for a check.");

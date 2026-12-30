@@ -11967,6 +11967,10 @@ describe("ClaudeAdapterV2 background wake turns", () => {
   );
 
   it.effect.each([
+    { chief: true, autoCompactWindow: "", model: "claude-opus-5-5", threshold: 267_000 },
+    { chief: true, autoCompactWindow: "400000", model: "claude-opus-5-5", threshold: 367_000 },
+    { chief: true, autoCompactWindow: "", model: "claude-sonnet-4-6", threshold: undefined },
+    { chief: false, autoCompactWindow: "", model: "claude-opus-5-5", threshold: undefined },
     { autoCompactWindow: "", model: "claude-sonnet-4-6", threshold: undefined },
     { autoCompactWindow: "150000", model: "claude-sonnet-4-6", threshold: 117_000 },
     { autoCompactWindow: "200000", model: "claude-sonnet-4-6", threshold: undefined },
@@ -12084,6 +12088,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
   ])(
     "ignores stale snapshots after compaction and reports threshold $autoCompactWindow for $model",
     ({
+      chief,
       autoCompactWindow,
       model,
       threshold,
@@ -12116,21 +12121,27 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           },
           ...(environment === undefined ? {} : { environment }),
         });
-        yield* harness.runtime.startTurn(
-          makeClaudeTestTurnInput({
-            threadId: harness.threadId,
-            providerThread: harness.providerThread,
-            now: yield* DateTime.now,
-            attemptId: RunAttemptId.make("attempt-snapshot-usage-compaction"),
-            text: "Continue.",
-            attachments: [],
-            modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model },
-            runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-              ...CLAUDE_TEST_RUNTIME_POLICY,
-              cwd: project,
-            }),
+        const turn = makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("attempt-snapshot-usage-compaction"),
+          text: "Continue.",
+          attachments: [],
+          modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model },
+          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+            ...CLAUDE_TEST_RUNTIME_POLICY,
+            cwd: project,
           }),
-        );
+        });
+        yield* harness.runtime.startTurn(chief ? { ...turn, chiefConversation: true } : turn);
+        if (chief !== undefined) {
+          const settings = harness.getOpenedOptions()?.settings as { env?: Record<string, string> };
+          assert.equal(
+            settings?.env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW,
+            autoCompactWindow || (chief && model === "claude-opus-5-5" ? "300000" : undefined),
+          );
+        }
         const usage = { ...zeroUsage, input_tokens: 1_000, output_tokens: 75 };
         const frames = [
           usageSnapshotFrame("msg_fallback", "00000000-0000-4000-8000-000000000790", usage),

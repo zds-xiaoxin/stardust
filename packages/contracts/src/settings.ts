@@ -960,7 +960,7 @@ export const ClaudeSettings = makeProviderSettingsSchema(
       Schema.annotateKey({
         title: "Auto-compact after",
         description:
-          "Compact after 100,000 to 1,000,000 tokens. Leave empty to use Claude's default.",
+          "Set a window of 100,000 to 1,000,000 tokens. If blank, chief chats use 300,000 on larger models. Smaller models and other chats keep Claude's defaults. Compaction starts earlier to reserve space.",
         providerSettingsForm: {
           placeholder: "e.g. 300000",
           clearWhenEmpty: "omit",

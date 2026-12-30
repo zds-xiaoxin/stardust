@@ -2397,6 +2397,7 @@ effectIt.effect(
         });
         yield* harness.start;
         const text = harness.startTurn.mock.calls[0]![0].message.text;
+        expect(!!harness.startTurn.mock.calls[0]![0].chiefConversation).toBe(chiefConversation);
         expect(text.endsWith("检查安装说明")).toBe(true);
         expect(text.includes("未获明确批准不得执行")).toBe(chiefConversation);
         expect(text.includes("任何远端")).toBe(chiefConversation);

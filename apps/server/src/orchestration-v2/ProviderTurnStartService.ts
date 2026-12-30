@@ -2211,13 +2211,15 @@ export const layer: Layer.Layer<
               message.id,
             )
           : "";
-      const chiefBrief =
+      const chiefConversation =
         (chiefTurn({ ...projection, messages: chiefWake.messages }, run) ||
           ((manualResume || String(message.id).startsWith("async-answer:")) &&
             chiefWake.messages.some(
               (source) => source.context?.chiefConversation && !source.context.guest,
             ))) &&
-        !providerMessage.context?.guest &&
+        !providerMessage.context?.guest;
+      const chiefBrief =
+        chiefConversation &&
         !slashCommand &&
         !goalCommand &&
         !isProviderCommand(providerMessage)
@@ -2491,7 +2493,8 @@ export const layer: Layer.Layer<
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
-          const startInput = noteContinuation ? promptedInput : turnInput;
+          const baseInput = noteContinuation ? promptedInput : turnInput;
+          const startInput = chiefConversation ? { ...baseInput, chiefConversation: true as const } : baseInput;
           const { resume: _resume, ...contextInput } = startInput;
           const { message: resumeMessage, resume: _resumeIntent, ...resumeInput } = startInput;
           const missedAttachments =
