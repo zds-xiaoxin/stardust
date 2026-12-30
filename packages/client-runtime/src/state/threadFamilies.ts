@@ -166,9 +166,13 @@ export function createThreadFamilyAtoms<R, ER, E>(
     const atom = mountsAtom(environmentId);
     const mounts = registry.get(atom);
     const entry = mounts.get(key);
-    registry.set(
-      atom,
-      new Map(mounts).set(key, { rows: entry?.rows ?? rows, count: (entry?.count ?? 0) + 1 }),
+    // One batch: without it every merged row rebuilds the thread lists on its own, which held
+    // the page for seconds with a few thousand threads.
+    Atom.batch(() =>
+      registry.set(
+        atom,
+        new Map(mounts).set(key, { rows: entry?.rows ?? rows, count: (entry?.count ?? 0) + 1 }),
+      ),
     );
     let released = false;
     return () => {
@@ -179,7 +183,7 @@ export function createThreadFamilyAtoms<R, ER, E>(
       if (entry !== undefined && entry.count > 1)
         next.set(key, { ...entry, count: entry.count - 1 });
       else next.delete(key);
-      registry.set(atom, next);
+      Atom.batch(() => registry.set(atom, next));
     };
   };
 
