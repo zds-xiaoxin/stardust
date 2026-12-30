@@ -586,3 +586,24 @@ html:root:not(#_)[data-glass="lite"]:is(
     line-height: 1.25;
   }
 }
+
+/* Cards float with a gap here, so a full-height line would show in the gap and past the rounded
+ * corners. The hover hint is a short grip in the middle of the gap instead. */
+html:is([data-glass="lite"], [data-workbench="orca"]:not(.wco))
+  [data-app-sidebar][data-slot="sidebar-container"]
+  [data-slot="sidebar-rail"]::after {
+  inset: calc(50% - 20px) auto auto 4px;
+  width: 4px;
+  height: 40px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted-foreground) 45%, transparent);
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity var(--motion-hover) var(--motion-ease-standard);
+}
+
+html:is([data-glass="lite"], [data-workbench="orca"]:not(.wco))
+  [data-app-sidebar][data-slot="sidebar-container"]
+  [data-slot="sidebar-rail"]:is(:hover, :active)::after {
+  opacity: 1;
+}
