@@ -220,6 +220,12 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       tag: ORCHESTRATION_V2_WS_METHODS.getFullThreadDiff,
       ...onCheckpointDiffAnswer,
     }),
+    threadOutline: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:orchestration:thread-outline",
+      tag: ORCHESTRATION_V2_WS_METHODS.getThreadOutline,
+      staleTimeMs: 0,
+      idleTtlMs: 0,
+    }),
     threadFind: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:thread-find",
       tag: ORCHESTRATION_V2_WS_METHODS.searchThread,

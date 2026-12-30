@@ -167,7 +167,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --command-shell-inset: 0.5rem;
   --command-content-inset: 1rem;
   --floating-content-inset: 0.75rem;
-  /* App layer order: the bottom terminal drawer (45, above the timeline minimap),
+  /* App layer order: the bottom terminal drawer (45, above the message dial),
      docked sheets, then the floating preview player (47–49, see
      previewMiniPlayerLayout.ts), then dialogs and popovers (50 and up). */
   --z-sheet: 500;
@@ -653,6 +653,52 @@ html.dark {
 }
 
 /* Smooth 48px alpha fade above the floating composer so scrolled content never hard-clips. */
+/* The message a dial jump landed on, and the accent the dial's filter marks with. */
+[data-timeline-row-id][data-dial-flash],
+[data-message-dial-filter] {
+  --dial-accent: var(--stardust-accent, #5b4be0);
+  --dial-tint: color-mix(in srgb, var(--dial-accent) 12%, transparent);
+}
+
+.dark [data-timeline-row-id][data-dial-flash],
+.dark [data-message-dial-filter] {
+  --dial-accent: var(--stardust-accent, #8d7dff);
+  --dial-tint: color-mix(in srgb, var(--dial-accent) 22%, transparent);
+}
+
+[data-message-dial-filter] :is(mark, [role="option"][aria-selected="true"]) {
+  background-color: var(--dial-tint);
+}
+
+[data-message-dial-filter] [data-dial-current] {
+  background-color: var(--dial-accent);
+}
+
+[data-timeline-row-id][data-dial-flash] {
+  border-radius: 0.75rem;
+  animation: dial-flash 1.6s ease-out;
+}
+
+@keyframes dial-flash {
+  0%,
+  45% {
+    background-color: var(--dial-tint);
+    box-shadow: inset 0 0 0 1.5px var(--dial-accent);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: inset 0 0 0 1.5px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-timeline-row-id][data-dial-flash] {
+    animation: none;
+    background-color: var(--dial-tint);
+    box-shadow: inset 0 0 0 1.5px var(--dial-accent);
+  }
+}
+
 .messages-timeline-scroll.composer-bottom-fade {
   --composer-bottom-mask: linear-gradient(
     to top,

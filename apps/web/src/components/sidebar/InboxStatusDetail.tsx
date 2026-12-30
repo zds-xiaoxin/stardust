@@ -12,7 +12,7 @@ import {
 } from "../../state/entities";
 import { taskProgressSnapshot } from "../../taskProgress";
 import { resumeCardDetails, lastRequestSentence } from "../../resumeCard";
-import { markdownPlainText } from "../chat/timelineMinimapItems";
+import { markdownPlainText } from "../chat/markdownPlainText";
 
 export function InboxStatusDetail({
   thread,

@@ -32,28 +32,12 @@ import {
   timelineTurnFoldRunIdsByEntryId,
   liveAnswerPreview,
   deriveMessagesTimelineRowsWithState,
-  isTimelineMinimapTurnVisible,
   resolveAssistantMessageCopyState,
-  resolveTimelineMinimapHitStrip,
   type MessagesTimelineRow,
   workEntryDisplayLabel,
   workEntryReadOutput,
 } from "./MessagesTimeline.logic";
 import { workEntryIconName } from "./TimelineWorkEntryRow.logic";
-
-describe("resolveTimelineMinimapHitStrip", () => {
-  it.each([
-    { gutter: 256, left: 32, width: 40 },
-    { gutter: 48, left: 32, width: 16 },
-    { gutter: 32, left: 0, width: 8 },
-    { gutter: 24, left: 0, width: 8 },
-    { gutter: 6, left: 0, width: 6 },
-    { gutter: 0, left: 0, width: 0 },
-    { gutter: -4, left: 0, width: 0 },
-  ])("keeps the minimap inside a $gutter px gutter", ({ gutter, left, width }) => {
-    expect(resolveTimelineMinimapHitStrip(gutter)).toEqual({ left, width });
-  });
-});
 
 describe("resolveAssistantMessageCopyState", () => {
   it("copies the rendered representation of Codex directives", () => {
@@ -5237,17 +5221,6 @@ describe("subagent continued by a later turn", () => {
       `turn-fold:${run2}`,
       "closing-2",
     ]);
-  });
-});
-
-describe("isTimelineMinimapTurnVisible", () => {
-  it("keeps a turn lit while only its reply is on screen", () => {
-    // Turn rows 10..499, viewport inside the reply.
-    expect(isTimelineMinimapTurnVisible(10, 500, 200, 210)).toBe(true);
-    expect(isTimelineMinimapTurnVisible(500, undefined, 600, 610)).toBe(true);
-    expect(isTimelineMinimapTurnVisible(500, undefined, 200, 210)).toBe(false);
-    expect(isTimelineMinimapTurnVisible(10, 500, 500, 510)).toBe(false);
-    expect(isTimelineMinimapTurnVisible(10, 500, null, null)).toBe(false);
   });
 });
 
