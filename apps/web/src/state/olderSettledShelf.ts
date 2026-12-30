@@ -53,7 +53,11 @@ export function useOlderSettledShelf(input: {
           ],
     );
     return () => {
-      for (const release of releases) release();
+      // After the next pages are mounted, so the rows already shown are not taken out and
+      // merged again for every page.
+      queueMicrotask(() => {
+        for (const release of releases) release();
+      });
     };
   }, [shelfKey]);
 
