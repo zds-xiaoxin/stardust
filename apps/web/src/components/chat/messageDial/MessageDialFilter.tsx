@@ -29,6 +29,7 @@ export function MessageDialFilter({
   timestampFormat,
   maxHeight,
   width,
+  right,
   findShortcut,
   onJump,
   onFindInThread,
@@ -39,6 +40,7 @@ export function MessageDialFilter({
   timestampFormat: TimestampFormat;
   maxHeight: number;
   width: number;
+  right: number;
   findShortcut: string | null;
   onJump: (entryIndex: number, messageId: string) => void;
   onFindInThread: ((query: string) => void) | undefined;
@@ -118,8 +120,8 @@ export function MessageDialFilter({
     <div
       role="dialog"
       aria-label={gt("Filter your messages")}
-      className="dropdown-glass pointer-events-auto absolute top-2 right-3 flex flex-col overflow-hidden rounded-2xl text-popover-foreground text-sm shadow-xl shadow-black/20"
-      style={{ width, maxHeight }}
+      className="dropdown-glass pointer-events-auto absolute top-2 flex flex-col overflow-hidden rounded-2xl text-popover-foreground text-sm shadow-xl shadow-black/20"
+      style={{ width, maxHeight, right }}
       data-message-dial-filter
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;

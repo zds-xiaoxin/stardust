@@ -44,6 +44,8 @@ import { useDayName } from "./useDayName";
 const OPEN_DELAY_MS = 110;
 const CLOSE_DELAY_MS = 260;
 const FLASH_MS = 1_600;
+/** A jump that takes longer than this shows the messages again while it goes on. */
+const VEIL_LIMIT_MS = 1_500;
 /** Space kept above a message the dial jumped to. */
 export const DIAL_TARGET_OFFSET = 24;
 const NEAR = [-3, -2, -1, 1, 2, 3] as const;
@@ -232,14 +234,40 @@ export function MessageDial(props: MessageDialProps) {
   };
 
   const unsubscribeRef = useRef<(() => void) | null>(null);
-  const flashRef = useRef<number | undefined>(undefined);
+  const flashRef = useRef<{ node: HTMLElement; timer: number } | null>(null);
+  const endFlash = () => {
+    if (!flashRef.current) return;
+    window.clearTimeout(flashRef.current.timer);
+    flashRef.current.node.removeAttribute("data-dial-flash");
+    flashRef.current = null;
+  };
   const releaseRef = useRef<() => void>(null);
+  // Loading and measuring rows on the way to a far message shifts the timeline several times
+  // within a few frames, so it stays hidden until the target rests, then fades in.
+  const veilRef = useRef<{ node: HTMLElement; timer: number } | null>(null);
+  const unveil = () => {
+    const veil = veilRef.current;
+    if (!veil) return;
+    veilRef.current = null;
+    window.clearTimeout(veil.timer);
+    veil.node.style.removeProperty("opacity");
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+      veil.node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: "ease-out" });
+  };
+  const veil = () => {
+    const node = container?.querySelector<HTMLElement>(".messages-timeline-scroll");
+    if (veilRef.current || !node) return;
+    node.style.opacity = "0";
+    veilRef.current = { node, timer: window.setTimeout(unveil, VEIL_LIMIT_MS) };
+  };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases timers and listeners this dial holds when it unmounts
   useEffect(
     () => () => {
       window.clearTimeout(timers.current.open);
       window.clearTimeout(timers.current.close);
-      window.clearTimeout(flashRef.current);
+      window.clearTimeout(flashRef.current?.timer);
+      window.clearTimeout(veilRef.current?.timer);
+      veilRef.current?.node.style.removeProperty("opacity");
       unsubscribeRef.current?.();
       releaseRef.current?.();
     },
@@ -260,16 +288,21 @@ export function MessageDial(props: MessageDialProps) {
         if (navigation.source === "command" && navigation.releasesFollow) return;
         setPinned(null);
         setPending(null);
+        unveil();
         unsubscribeRef.current?.();
         unsubscribeRef.current = null;
       }) ?? null;
+    veil();
     setPending({ id: messageId, index: entryIndex });
   };
 
   const rowIndexOf = useEffectEvent((id: string) => rows.findIndex((row) => row.id === id));
   const land = useEffectEvent((rowIndex: number, id: string) => {
     const list = props.listRef.current;
-    if (!list || !container) return;
+    if (!list || !container) {
+      unveil();
+      return;
+    }
     releaseRef.current?.();
     const release = props.viewportRef.current?.holdProgrammaticScroll() ?? null;
     releaseRef.current = release;
@@ -305,12 +338,14 @@ export function MessageDial(props: MessageDialProps) {
       }
       release?.();
       if (releaseRef.current === release) releaseRef.current = null;
+      unveil();
       if (!row) return;
-      window.clearTimeout(flashRef.current);
-      row.removeAttribute("data-dial-flash");
-      void row.offsetWidth;
-      row.setAttribute("data-dial-flash", "");
-      flashRef.current = window.setTimeout(() => row.removeAttribute("data-dial-flash"), FLASH_MS);
+      endFlash();
+      // The row spans the whole lane; only the message itself is marked.
+      const node = row.querySelector<HTMLElement>("[data-user-message-bubble]") ?? row;
+      void node.offsetWidth;
+      node.setAttribute("data-dial-flash", "");
+      flashRef.current = { node, timer: window.setTimeout(endFlash, FLASH_MS) };
     };
     void list
       .scrollToIndex({ index: rowIndex, animated: false, viewOffset: DIAL_TARGET_OFFSET })
@@ -331,10 +366,14 @@ export function MessageDial(props: MessageDialProps) {
     if (timelineEntries.some((entry) => entry.id === pending.id)) return;
     if (historyControls?.loading) return;
     if (!historyControls?.hasMoreHistory) {
+      unveil();
       setPending(null);
       return;
     }
-    if (historyControls.error) return;
+    if (historyControls.error) {
+      unveil();
+      return;
+    }
     if (requestedRef.current.id !== pending.id)
       requestedRef.current = { id: pending.id, pages: new Set() };
     const cursor = timelineEntries[0]?.id ?? "first";
@@ -346,6 +385,7 @@ export function MessageDial(props: MessageDialProps) {
     requestedRef.current = { id: "", pages: new Set() };
     setPending(null);
     setPinned(null);
+    unveil();
   };
 
   const step = (delta: number) => {
@@ -453,6 +493,9 @@ export function MessageDial(props: MessageDialProps) {
       </button>
     );
   };
+  // Beside the dial, so the filter opens where the hand already is.
+  const filterRight =
+    placement && layout.width - placement.right >= 320 ? Math.max(12, placement.right) : 12;
   const above = start;
   const below = count - start - ticks;
   const mid = start + ticks;
@@ -656,7 +699,8 @@ export function MessageDial(props: MessageDialProps) {
           currentIndex={current}
           timestampFormat={props.timestampFormat}
           maxHeight={Math.max(160, layout.height - props.bottomInset - 16)}
-          width={Math.min(400, layout.width - 24)}
+          width={Math.min(400, layout.width - filterRight - 12)}
+          right={filterRight}
           findShortcut={shortcutLabelForCommand(keybindings, "chat.find")}
           onJump={jump}
           onFindInThread={

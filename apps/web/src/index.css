@@ -654,13 +654,13 @@ html.dark {
 
 /* Smooth 48px alpha fade above the floating composer so scrolled content never hard-clips. */
 /* The message a dial jump landed on, and the accent the dial's filter marks with. */
-[data-timeline-row-id][data-dial-flash],
+[data-dial-flash],
 [data-message-dial-filter] {
   --dial-accent: var(--stardust-accent, #5b4be0);
   --dial-tint: color-mix(in srgb, var(--dial-accent) 12%, transparent);
 }
 
-.dark [data-timeline-row-id][data-dial-flash],
+.dark [data-dial-flash],
 .dark [data-message-dial-filter] {
   --dial-accent: var(--stardust-accent, #8d7dff);
   --dial-tint: color-mix(in srgb, var(--dial-accent) 22%, transparent);
@@ -674,28 +674,31 @@ html.dark {
   background-color: var(--dial-accent);
 }
 
-[data-timeline-row-id][data-dial-flash] {
-  border-radius: 0.75rem;
+[data-dial-flash] {
   animation: dial-flash 1.6s ease-out;
 }
 
+/* Drawn as inset shadows so the bubble keeps its own fill underneath. */
 @keyframes dial-flash {
   0%,
   45% {
-    background-color: var(--dial-tint);
-    box-shadow: inset 0 0 0 1.5px var(--dial-accent);
+    box-shadow:
+      inset 0 0 0 1.5px var(--dial-accent),
+      inset 0 0 0 100vmax var(--dial-tint);
   }
   100% {
-    background-color: transparent;
-    box-shadow: inset 0 0 0 1.5px transparent;
+    box-shadow:
+      inset 0 0 0 1.5px transparent,
+      inset 0 0 0 100vmax transparent;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-timeline-row-id][data-dial-flash] {
+  [data-dial-flash] {
     animation: none;
-    background-color: var(--dial-tint);
-    box-shadow: inset 0 0 0 1.5px var(--dial-accent);
+    box-shadow:
+      inset 0 0 0 1.5px var(--dial-accent),
+      inset 0 0 0 100vmax var(--dial-tint);
   }
 }
 

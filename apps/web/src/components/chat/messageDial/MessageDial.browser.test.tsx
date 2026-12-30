@@ -146,10 +146,12 @@ describe("MessageDial", () => {
     await act(() => card.querySelectorAll("button")[3]!.click());
     await vi.waitFor(() => expect(rowTop(screen, "user-27")).toBeCloseTo(24, -1));
     await vi.waitFor(() =>
-      expect(screen.find('[data-timeline-row-id="user-27"]')!.hasAttribute("data-dial-flash")).toBe(
-        true,
-      ),
+      expect(
+        screen.find('[data-timeline-row-id="user-27"] [data-user-message-bubble][data-dial-flash]'),
+      ).not.toBeNull(),
     );
+    // The timeline is hidden only while the jump is on its way.
+    expect(viewport.style.opacity).toBe("");
     expect(selected(dial)).toBe(28);
   });
 

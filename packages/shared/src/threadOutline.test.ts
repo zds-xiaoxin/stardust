@@ -119,3 +119,22 @@ it("keeps the original words while the reply is still streaming", () => {
   ]);
   expect(entry).toMatchObject({ words: "继续", conclusion: "", summary: "" });
 });
+
+it("skips how a message opens and names what it is about", () => {
+  const title = (words: string) => outlineTitle({ words, conclusion: "" }, "附件").title;
+  expect(title("OK，还有一件事。右侧的面板在窄窗里被挡住了。帮我看看")).toBe(
+    "右侧的面板在窄窗里被挡住了",
+  );
+  expect(title("哦，对了，侧栏的图标是不是换过")).toBe("侧栏的图标是不是换过");
+  expect(title("Also, the export button is too small")).toBe("the export button is too small");
+  expect(title("OK，还有一件事")).toBe("OK，还有一件事");
+  expect(title("好的按钮应该看得出能点")).toBe("好的按钮应该看得出能点");
+});
+
+it("reads an approval that picks an option as a short reply", () => {
+  expect(outlineTitle({ words: "可以 A", conclusion: "按 A 开工" }, "附件")).toEqual({
+    title: "按 A 开工",
+    tag: "可以 A",
+  });
+  expect(isShortReply("可以 改小")).toBe(false);
+});

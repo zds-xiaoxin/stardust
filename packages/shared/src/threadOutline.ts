@@ -150,6 +150,16 @@ const ACKS = [
 ];
 const ACK_SET = new Set(ACKS);
 
+// How people open before getting to the point, such as "OK，还有一件事。" or "哦，对了，".
+const OPENING =
+  /^(?:(?:ok|okay|also|btw|by the way|so|oh|嗯+|哦+|啊|哎|好的?|行|可以的?|对了?|没错|是的|你说的(?:没错|对)|不是|然后(?:就是)?|那|(?:还有|另外|我(?:现在)?有)(?:一?[个件](?:事情?|问题))?|就是)(?:[\s，,。.!！:：、]+|$))+/iu;
+
+/** The words without how they open, unless little else is left. */
+function withoutOpening(words: string): string {
+  const rest = words.replace(OPENING, "");
+  return Array.from(rest).length >= 6 ? rest : words;
+}
+
 /** Too little to tell one message from another, such as "ok" or "继续". */
 export function isShortReply(words: string): boolean {
   if (Array.from(words).length <= 2) return true;
@@ -157,7 +167,8 @@ export function isShortReply(words: string): boolean {
   const parts = words
     .toLowerCase()
     .split(/[，,。.!！~～、;；]+/u)
-    .map((part) => part.trim())
+    // "可以 A" agrees and picks an option; it still says nothing by itself.
+    .map((part) => part.trim().replace(/\s+(?:[a-z]|\d{1,2})$/u, ""))
     .filter(Boolean);
   return parts.length > 0 && parts.every((part) => ACK_SET.has(part));
 }
@@ -277,8 +288,9 @@ export function outlineTitle(
 ): { readonly title: string; readonly tag: string } {
   const words = entry.words || (entry.attachments ? attachmentLabel : "");
   if (entry.words && !isShortReply(entry.words)) {
-    const sentence = firstSentence(entry.words);
-    return { title: sentence.length >= 8 ? sentence : entry.words, tag: "" };
+    const point = withoutOpening(entry.words);
+    const sentence = firstSentence(point);
+    return { title: sentence.length >= 8 ? sentence : point, tag: "" };
   }
   if (entry.conclusion) return { title: entry.conclusion, tag: words };
   return { title: words, tag: "" };
