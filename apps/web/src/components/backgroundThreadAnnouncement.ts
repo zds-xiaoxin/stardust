@@ -74,6 +74,10 @@ interface BackgroundThreadMemoryEntry {
 
 export type BackgroundThreadMemory = ReadonlyMap<string, BackgroundThreadMemoryEntry>;
 
+// Most threads have nothing to say, so their words are looked up only when spoken: translating
+// every thread's status on each change held the page for seconds with a few thousand threads.
+const unresolved = ((message: string) => message) as MessageResolver;
+
 /**
  * Only live environments supply threads. First sightings establish a silent baseline
  * so opening the app or reconnecting does not read out every thread.
@@ -88,7 +92,7 @@ export function nextBackgroundThreadAnnouncement(
   const announcements: string[] = [];
   for (const thread of threads) {
     const before = previous.get(thread.key);
-    const outcome = runOutcomeText(thread.runStatus, resolve);
+    const outcome = runOutcomeText(thread.runStatus, unresolved);
     const settled = outcome !== null || thread.runStatus === "rolled_back";
     memory.set(thread.key, {
       request: thread.request,
@@ -115,7 +119,7 @@ export function nextBackgroundThreadAnnouncement(
     const anotherRunWorking = thread.activeRunId !== null && thread.activeRunId !== thread.runId;
     if (outcome !== null && thread.runId !== before.settledRunId && !anotherRunWorking) {
       announcements.push(
-        resolve(msg("{status}: {title}", { status: outcome, title: thread.title })),
+        resolve(msg("{status}: {title}", { status: resolve(outcome), title: thread.title })),
       );
     }
   }
