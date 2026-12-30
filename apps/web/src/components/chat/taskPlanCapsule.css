@@ -47,7 +47,8 @@
     left var(--motion-exit) var(--motion-ease-standard),
     background-color var(--motion-swap) var(--motion-ease-standard),
     color var(--motion-swap) var(--motion-ease-standard),
-    visibility 0s 160ms;
+    visibility 0s 160ms,
+    scale 100ms var(--motion-ease-standard);
 }
 @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
   .scroll-end-button {
@@ -59,14 +60,31 @@
   visibility: visible;
   pointer-events: auto;
   transform: none;
-  transition-duration: 180ms, 180ms, 180ms, 140ms, 140ms, 0s;
+  transition-duration: 180ms, 180ms, 180ms, 140ms, 140ms, 0s, 100ms;
   transition-timing-function:
     var(--motion-ease-standard), var(--motion-ease-standard), var(--motion-ease-standard), ease,
-    ease, linear;
+    ease, linear, var(--motion-ease-standard);
 }
 .scroll-end-button:hover {
   color: var(--foreground);
   background: var(--card);
+}
+/* Pressed: in at once, out over the 100ms above. The tint lies over whatever surface the
+   theme paints, so it is all that changes under reduced motion. */
+.scroll-end-button:enabled:active,
+.plan-capsule .plan-bar:enabled:active {
+  scale: 0.97;
+  background-image: linear-gradient(
+    var(--apple-fill, var(--accent)),
+    var(--apple-fill, var(--accent))
+  );
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .scroll-end-button:enabled:active,
+  .plan-capsule .plan-bar:enabled:active {
+    scale: none;
+  }
 }
 .scroll-end-button:focus-visible {
   outline: 2px solid var(--ring);
@@ -96,7 +114,7 @@
 @media (prefers-reduced-motion: reduce) {
   .scroll-end-button {
     transform: none;
-    transition-duration: 160ms, 0s, 160ms, 0s, 0s, 0s;
+    transition-duration: 160ms, 0s, 160ms, 0s, 0s, 0s, 0s;
   }
 }
 .plan-capsule,
@@ -1151,7 +1169,9 @@ html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-bar {
   font-size: 12.5px;
   font-weight: 560;
   color: var(--foreground);
-  transition: transform var(--motion-expand) var(--motion-ease-standard);
+  transition:
+    transform var(--motion-expand) var(--motion-ease-standard),
+    scale 100ms var(--motion-ease-standard);
 }
 html:is([data-theme-id="apple"], [data-theme-id="stardust"]) .plan-bar:hover {
   background: var(--apple-glass-strong, rgba(255, 255, 255, 0.95));

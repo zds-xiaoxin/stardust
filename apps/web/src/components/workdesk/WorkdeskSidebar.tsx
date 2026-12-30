@@ -1073,7 +1073,7 @@ export function WorkdeskSidebar(_props: { readonly routeReveal: SidebarRouteReve
               if (completed) setCompletedOpen((previous) => ({ ...previous, [key]: !open }));
               else setProjectOpen(key, !open);
             }}
-            className="flex h-full min-w-0 flex-1 cursor-pointer items-center rounded-lg text-left hover:bg-sidebar-row-hover"
+            className="flex h-full min-w-0 flex-1 cursor-pointer items-center rounded-lg text-left hover:bg-sidebar-row-hover active:bg-sidebar-row-active"
           >
             <FolderIcon className="size-4 shrink-0" weight="list" />
             <span className="min-w-0 flex-1 truncate">{title}</span>
@@ -1364,7 +1364,7 @@ export function WorkdeskSidebar(_props: { readonly routeReveal: SidebarRouteReve
               // no second field in the sidebar to type into first.
               onClick={() => openCommandPalette({ query: "" })}
               className={cn(
-                "inline-flex size-7 cursor-pointer items-center justify-center text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground [-webkit-app-region:no-drag]",
+                "inline-flex size-7 cursor-pointer items-center justify-center text-sidebar-muted-foreground transition-[color,background-color,scale] duration-100 hover:bg-sidebar-row-hover hover:text-sidebar-foreground enabled:active:bg-sidebar-row-active enabled:active:scale-[0.97] enabled:active:transition-none motion-reduce:enabled:active:scale-100 [-webkit-app-region:no-drag]",
               )}
             >
               <SearchIcon className="size-[17px]" weight="nav" />
