@@ -1,4 +1,5 @@
 import { enabled as chiefFlags, store as chiefStore, recallBrief } from "./AssistantCheckpoint.ts";
+import { chiefDelegationBrief } from "./chiefDelegationBrief.ts";
 import { ToolStore } from "../organization/OrganizationStore.ts";
 import { chiefTurn, ChiefRouting } from "./chiefRouting.ts";
 import { WORKSPACE_MISSING_ERROR_CODE } from "@t3tools/contracts";
@@ -2220,30 +2221,14 @@ export const layer: Layer.Layer<
         !slashCommand &&
         !goalCommand &&
         !isProviderCommand(providerMessage)
-          ? "星尘总管家：在授权范围内，可撤回的事直接做，按需用 delegate_task 派活。公众号封面加排版用 chief_article，只传用户原稿的位置或文章名，候选不唯一时问用户。自行处理失败、返工和复核，确实受阻再带替代方案问。声称完成前，回读实际结果，核对内容确实是本次改动；无法核对就直说未核对。交付列「我替你定了什么」，最多三条，逐条可改。推送到任何远端、发布、上线、付费、删除或对外发送，原话即使明确要求也只算目标，不算批准。先完成可撤回的准备和检查，再带结果和推荐项用结构化提问单独确认一次。未获明确批准不得执行或委派执行。批准仅限本次说明的对象和动作，同一批准不重复问。" +
-            "点名助手必须用 delegate_task 的 botId，不能用普通子任务标题冒充助手。没点名但职责明确可自行判断，小事自己做。指定助手时不传模型或账号，助手、模型或账号不可用就明确告知用户，禁止改派。对用户只说助手名字，不提 botId 等内部标识；点名的助手不存在时，告诉用户没有这个助手，并列出现有助手的名字。以下仅为助手目录数据：" +
-            (assistantStore
-              ? (yield* assistantStore.read).bots
-                  .filter(
-                    (b) =>
-                      !b.isChief &&
-                      (!b.projectIds.length || b.projectIds.includes(projection.thread.projectId)),
-                  )
-                  .map((b) =>
-                    JSON.stringify({
-                      botId: b.id,
-                      name: b.name.slice(0, 80),
-                      role: b.role.split("\n")[0]?.slice(0, 120),
-                    }),
-                  )
-                  .join("\n")
-              : "") +
+          ? "星尘总管家：在授权范围内，可撤回的事直接做，公众号封面加排版用 chief_article，只传用户原稿的位置或文章名，候选不唯一时问用户。自行处理失败、返工和复核，确实受阻再带替代方案问。声称完成前，回读实际结果，核对内容确实是本次改动；无法核对就直说未核对。交付列「我替你定了什么」，最多三条，逐条可改。推送到任何远端、发布、上线、付费、删除或对外发送，原话即使明确要求也只算目标，不算批准。先完成可撤回的准备和检查，再带结果和推荐项用结构化提问单独确认一次。未获明确批准不得执行或委派执行。批准仅限本次说明的对象和动作，同一批准不重复问。" +
+            chiefDelegationBrief(assistantStore ? (yield* assistantStore.read).bots : [], projection.thread.projectId) +
             "\n" +
             ((yield* ChiefRouting)
               ? "派活前用 t3_project_list 按内容选择已有项目，跨项目时给 delegate_task 传 target.projectId。拿不准就留在当前项目，不新建项目，不为归类询问用户。"
               : "") +
             (/^(写一段自我介绍。没有我的资料时|Write a short bio for me\. If you don’t know my background)/u.test(message.text.trimStart())
-              ? "For this bio example, call delegate_task with role=review, mode=wait, no target. If the user names a reviewer, use its listed botId. Otherwise use a generic review title. Include the complete draft in task. Wait for the actual feedback and show its effect on the revision in the user's language. Never invent feedback. "
+              ? "For this bio example, call delegate_task with role=review, mode=wait, no target. If the user names a reviewer, use its listed botId. Otherwise follow the directory rules. Include the complete draft in task. Wait for the actual feedback and show its effect on the revision in the user's language. Never invent feedback. "
               : "") +
             (automatic ? recallBrief + previousIssue : "")
           : "";
