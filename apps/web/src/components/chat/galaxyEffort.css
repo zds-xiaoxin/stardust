@@ -124,8 +124,7 @@
   transition: transform 520ms var(--gx-spring);
 }
 .gx-stage[data-dragging] .gx-fill::before {
-  transition-duration: 60ms;
-  transition-timing-function: linear;
+  transition-duration: 0s;
 }
 .gx-rest {
   position: absolute;
@@ -224,8 +223,7 @@
   transition: transform 520ms var(--gx-spring);
 }
 .gx-stage[data-dragging] :is(.gx-thumb, .gx-rest) {
-  transition-duration: 60ms;
-  transition-timing-function: linear;
+  transition-duration: 0s;
 }
 .gx-mascot {
   --gx-cheek: #f47da9;
