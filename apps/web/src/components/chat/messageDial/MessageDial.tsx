@@ -602,7 +602,7 @@ export function MessageDial(props: MessageDialProps) {
           {open ? (
             <Button
               aria-label={gt("Filter your messages")}
-              className="absolute right-0 bottom-[calc(100%+22px)]"
+              className="absolute inset-x-0 bottom-[calc(100%+22px)] mx-auto"
               size="icon-xs"
               variant="ghost-muted"
               onClick={(event) => {
