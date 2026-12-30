@@ -25,6 +25,7 @@ import { DiskSpaceInput, DiskSpaceReport } from "./diskSpace.ts";
 import { UserMemoryMutation } from "./memory.ts";
 import {
   OrchestrationV2SearchThreadError,
+  OrchestrationV2GetThreadOutlineError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
   OrchestrationV2SearchThreadsInput,
@@ -2272,6 +2273,15 @@ const WsOrchestrationV2GetFullThreadDiffRpc = Rpc.make(
   },
 );
 
+const WsOrchestrationV2GetThreadOutlineRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.getThreadOutline,
+  {
+    payload: OrchestrationV2RpcSchemas.getThreadOutline.input,
+    success: OrchestrationV2RpcSchemas.getThreadOutline.output,
+    error: Schema.Union([OrchestrationV2GetThreadOutlineError, EnvironmentAuthorizationError]),
+  },
+);
+
 const WsOrchestrationV2SearchThreadRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.searchThread, {
   payload: OrchestrationV2SearchThreadInput,
   success: OrchestrationV2SearchThreadResult,
@@ -2966,6 +2976,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2GetTurnDiffRpc,
   WsOrchestrationV2GetFullThreadDiffRpc,
   WsOrchestrationV2SearchThreadsRpc,
+  WsOrchestrationV2GetThreadOutlineRpc,
   WsOrchestrationV2SearchThreadRpc,
   WsOrchestrationV2SearchThreadStreamRpc,
   WsOrchestrationV2GetArchivedShellSnapshotRpc,

@@ -165,6 +165,7 @@ function layerProjectionStore(
       getRunProviderRecords: () => Effect.die("unused run provider read"),
       getRunCardRecords: () => Effect.die("unused run card read"),
       getThreadAttachmentIds: () => Effect.die("Unused attachment lookup"),
+      getThreadOutline: () => Effect.die("unused"),
       searchThread: () => Effect.die("unused"),
       searchThreadStream: () => Stream.empty,
       getThreadHistoryPage: () => Effect.die("unused"),

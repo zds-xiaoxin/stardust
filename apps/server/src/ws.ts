@@ -65,6 +65,7 @@ import {
   OrchestrationGetFullThreadDiffError,
   OrchestrationSearchThreadsError,
   OrchestrationV2SearchThreadError,
+  OrchestrationV2GetThreadOutlineError,
   OrchestrationGetTurnDiffError,
   ORCHESTRATION_V2_WS_METHODS,
   OrgError,
@@ -1925,6 +1926,7 @@ export const layerWsRpc = (
           threadResumeCompletionMarker: true,
           threadSnapshotPagination: true,
           threadFind: true,
+          threadOutline: true,
           threadFindProgressive: true,
           secretProviderSettings: true,
           memorySettings: true,
@@ -2106,6 +2108,10 @@ export const layerWsRpc = (
                 }),
             ),
           ),
+        [ORCHESTRATION_V2_WS_METHODS.getThreadOutline]: (input) =>
+          threadManagement
+            .getThreadOutline(input)
+            .pipe(Effect.mapError((cause) => new OrchestrationV2GetThreadOutlineError({ cause }))),
         [ORCHESTRATION_V2_WS_METHODS.searchThread]: (input) =>
           threadManagement
             .searchThread(input)

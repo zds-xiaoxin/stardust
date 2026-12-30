@@ -330,6 +330,10 @@
       "types": "./src/threadLinks.ts",
       "import": "./src/threadLinks.ts"
     },
+    "./threadOutline": {
+      "types": "./src/threadOutline.ts",
+      "import": "./src/threadOutline.ts"
+    },
     "./composerContextReferences": {
       "types": "./src/composerContextReferences.ts",
       "import": "./src/composerContextReferences.ts"

@@ -4234,6 +4234,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getFullThreadDiff: "orchestration.getFullThreadDiff",
   searchThreads: "orchestration.searchThreads",
   searchThread: "orchestration.searchThread",
+  getThreadOutline: "orchestration.getThreadOutline",
   searchThreadStream: "orchestration.searchThreadStream",
   getArchivedShellSnapshot: "orchestration.getArchivedShellSnapshot",
   getThreadFamily: "orchestration.getThreadFamily",
@@ -4849,6 +4850,42 @@ export class OrchestrationGetWorkflowScriptError extends Schema.TaggedError<Orch
   }
 }
 
+export const OrchestrationV2GetThreadOutlineInput = Schema.Struct({
+  threadId: ThreadId,
+  /** The last entry the client holds. Only it and what follows are read again. */
+  afterId: Schema.optionalKey(MessageId),
+});
+export type OrchestrationV2GetThreadOutlineInput = typeof OrchestrationV2GetThreadOutlineInput.Type;
+
+export const OrchestrationV2ThreadOutlineEntry = Schema.Struct({
+  id: MessageId,
+  at: Schema.String,
+  /** The person's own words on one line, without context added around them. */
+  words: Schema.String,
+  conclusion: Schema.String,
+  summary: Schema.String,
+  attachments: Schema.optionalKey(Schema.Boolean),
+  /** Messages agents and tasks sent after this one and before the next. */
+  reports: Schema.Array(Schema.Struct({ id: MessageId, label: Schema.String })),
+});
+export type OrchestrationV2ThreadOutlineEntry = typeof OrchestrationV2ThreadOutlineEntry.Type;
+
+export const OrchestrationV2ThreadOutline = Schema.Struct({
+  /** True when `entries` is the whole outline, false when it starts at `afterId`. */
+  complete: Schema.Boolean,
+  entries: Schema.Array(OrchestrationV2ThreadOutlineEntry),
+});
+export type OrchestrationV2ThreadOutline = typeof OrchestrationV2ThreadOutline.Type;
+
+export class OrchestrationV2GetThreadOutlineError extends Schema.TaggedError<OrchestrationV2GetThreadOutlineError>()(
+  "OrchestrationV2GetThreadOutlineError",
+  { cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return "Could not read this thread's messages. Please retry.";
+  }
+}
+
 export const OrchestrationV2SearchThreadInput = Schema.Struct({
   threadId: ThreadId,
   theme: Schema.optionalKey(Schema.Literals(["dark", "light"])),
@@ -4903,6 +4940,10 @@ export class OrchestrationV2SearchThreadError extends Schema.TaggedError<Orchest
 }
 
 export const OrchestrationV2RpcSchemas = {
+  getThreadOutline: {
+    input: OrchestrationV2GetThreadOutlineInput,
+    output: OrchestrationV2ThreadOutline,
+  },
   searchThread: {
     input: OrchestrationV2SearchThreadInput,
     output: OrchestrationV2SearchThreadResult,

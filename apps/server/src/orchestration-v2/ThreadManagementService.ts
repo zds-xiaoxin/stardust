@@ -1,6 +1,8 @@
 import { routedProject } from "./chiefRouting.ts";
 import type {
   OrchestrationV2SearchThreadInput,
+  OrchestrationV2GetThreadOutlineInput,
+  OrchestrationV2ThreadOutline,
   OrchestrationV2SearchThreadResult,
 } from "@t3tools/contracts";
 import type {
@@ -421,6 +423,9 @@ export interface ThreadManagementServiceShape {
   readonly searchThreadStream: (
     input: OrchestrationV2SearchThreadInput,
   ) => Stream.Stream<OrchestrationV2SearchThreadResult, Orchestrator.OrchestratorV2Error>;
+  readonly getThreadOutline: (
+    input: OrchestrationV2GetThreadOutlineInput,
+  ) => Effect.Effect<OrchestrationV2ThreadOutline, Orchestrator.OrchestratorV2Error>;
   readonly searchThread: (
     input: OrchestrationV2SearchThreadInput,
   ) => Effect.Effect<OrchestrationV2SearchThreadResult, Orchestrator.OrchestratorV2Error>;
@@ -1922,6 +1927,11 @@ const make = Effect.gen(function* () {
           Effect.as(orchestrator.searchThreadStream(input)),
         ),
       ),
+    getThreadOutline: Effect.fn("ThreadManagementService.getThreadOutline")(function (input) {
+      return ensureProjectionTranscript(input.threadId).pipe(
+        Effect.andThen(orchestrator.getThreadOutline(input)),
+      );
+    }),
     searchThread: Effect.fn("ThreadManagementService.searchThread")(function (input) {
       return ensureProjectionTranscript(input.threadId).pipe(
         Effect.andThen(orchestrator.searchThread(input)),

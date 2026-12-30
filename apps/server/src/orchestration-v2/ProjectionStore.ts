@@ -5,10 +5,13 @@ import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { makeThreadFind } from "./ThreadFind.ts";
+import { makeThreadOutline } from "./ThreadOutline.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import type {
   OrchestrationV2ThreadLinkMetadata,
   OrchestrationV2SearchThreadInput,
+  OrchestrationV2GetThreadOutlineInput,
+  OrchestrationV2ThreadOutline,
   OrchestrationV2SearchThreadResult,
   OrchestrationV2ThreadHistoryPage,
 } from "@t3tools/contracts";
@@ -555,6 +558,9 @@ export interface ProjectionStoreV2Shape {
   readonly searchThreadStream: (
     input: OrchestrationV2SearchThreadInput,
   ) => Stream.Stream<OrchestrationV2SearchThreadResult, ProjectionStoreV2Error>;
+  readonly getThreadOutline: (
+    input: OrchestrationV2GetThreadOutlineInput,
+  ) => Effect.Effect<OrchestrationV2ThreadOutline, ProjectionStoreV2Error>;
   readonly searchThread: (
     input: OrchestrationV2SearchThreadInput,
   ) => Effect.Effect<OrchestrationV2SearchThreadResult, ProjectionStoreV2Error>;
@@ -7913,6 +7919,83 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       },
     );
 
+    /** Ids of the thread's visible user and assistant messages, for the outline. */
+    const listOutlineMessageIds = Effect.fn("ProjectionStore.listOutlineMessageIds")(
+      function* (threadId: ThreadId, afterId: MessageId | undefined) {
+        const records = yield* getThreadRecords(threadId, []);
+        if (records.thread.deletedAt !== null)
+          return yield* new ProjectionStoreThreadNotFoundError({ threadId });
+        const from = (ids: ReadonlyArray<string>) => {
+          const start = afterId === undefined ? -1 : ids.indexOf(afterId);
+          return start < 0 ? { complete: true, ids } : { complete: false, ids: ids.slice(start) };
+        };
+        // A fork shows its source's rows, which only the full index knows.
+        if (inheritedRunFork(records.thread) !== null) {
+          const index = yield* readSnapshotTimelineIndex(threadId, false);
+          return from(
+            index.visible.flatMap(({ item }) =>
+              (item.type === "user_message" || item.type === "assistant_message") &&
+              item.messageId !== undefined
+                ? [String(item.messageId)]
+                : [],
+            ),
+          );
+        }
+        const hidingRuns = yield* sql<{ id: RunId; status: OrchestrationV2Run["status"] }>`
+        SELECT run_id AS id, status FROM orchestration_v2_projection_runs
+        WHERE thread_id = ${threadId}
+          AND (status IN ('rolled_back', 'queued')
+            OR (status = 'cancelled' AND json_extract(payload_json, '$.startedAt') IS NULL))`;
+        const isVisible = createOrchestrationV2TurnItemVisibility({
+          runs: hidingRuns,
+          attempts: [],
+          items: [],
+        });
+        const anchors =
+          afterId === undefined
+            ? []
+            : yield* sql<{ ordinal: number }>`
+              SELECT ordinal FROM orchestration_v2_projection_turn_items
+              WHERE thread_id = ${threadId} AND type = 'user_message' AND json_valid(payload_json)
+                AND json_extract(payload_json, '$.messageId') = ${afterId}
+              ORDER BY ordinal ASC LIMIT 1`;
+        const read = (since: number | null) =>
+          sql<{
+            type: "user_message" | "assistant_message";
+            run_id: string | null;
+            message_id: string | null;
+            input_intent: NonNullable<TimelineIndexItem["inputIntent"]> | null;
+          }>`SELECT type, run_id, json_extract(payload_json, '$.messageId') AS message_id,
+            CASE WHEN type = 'user_message'
+              THEN json_extract(payload_json, '$.inputIntent') END AS input_intent
+          FROM orchestration_v2_projection_turn_items
+          WHERE thread_id = ${threadId} AND type IN ('user_message', 'assistant_message')
+            ${since === null ? sql`` : sql`AND ordinal >= ${since}`}
+          ORDER BY ordinal ASC, turn_item_id ASC`.pipe(
+            Effect.map((rows) =>
+              rows.flatMap((row) =>
+                row.message_id !== null &&
+                isVisible({
+                  type: row.type,
+                  runId: row.run_id === null ? null : RunId.make(row.run_id),
+                  nodeId: null,
+                  ...(row.input_intent === null ? {} : { inputIntent: row.input_intent }),
+                })
+                  ? [row.message_id]
+                  : [],
+              ),
+            ),
+          );
+        const since = anchors[0]?.ordinal ?? null;
+        const ids = yield* read(since);
+        // A rolled-back anchor no longer shows: the client's copy is stale, so send it all.
+        if (since !== null && ids[0] !== afterId) return from(yield* read(null));
+        return { complete: since === null, ids };
+      },
+      (effect, threadId) => effect.pipe(Effect.mapError(controlReadError(threadId))),
+    );
+    const getThreadOutline = yield* makeThreadOutline(listOutlineMessageIds);
+
     const getThreadHistoryPage: ProjectionStoreV2Shape["getThreadHistoryPage"] = (
       threadId,
       cursor,
@@ -10183,6 +10266,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getThreadSnapshotWindow: readOnReader(getThreadSnapshotWindow),
       getTimelinePage: readOnReader(getTimelinePage),
       getThreadHistoryPage: readOnReader(getThreadHistoryPage),
+      getThreadOutline: readOnReader(getThreadOutline),
       searchThread: readOnReader(searchThread),
       searchThreadStream,
       getThreadAttachmentIds: readOnReader(getThreadAttachmentIds),

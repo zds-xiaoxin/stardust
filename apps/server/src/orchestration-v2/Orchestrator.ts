@@ -5,6 +5,8 @@ import type {
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
   OrchestrationV2SearchThreadInput,
+  OrchestrationV2GetThreadOutlineInput,
+  OrchestrationV2ThreadOutline,
   OrchestrationV2SearchThreadResult,
   OrchestrationV2ThreadHistoryPage,
   ProjectId,
@@ -483,6 +485,9 @@ export interface OrchestratorV2Shape {
   readonly searchThreadStream: (
     input: OrchestrationV2SearchThreadInput,
   ) => Stream.Stream<OrchestrationV2SearchThreadResult, OrchestratorV2Error>;
+  readonly getThreadOutline: (
+    input: OrchestrationV2GetThreadOutlineInput,
+  ) => Effect.Effect<OrchestrationV2ThreadOutline, OrchestratorV2Error>;
   readonly searchThread: (
     input: OrchestrationV2SearchThreadInput,
   ) => Effect.Effect<OrchestrationV2SearchThreadResult, OrchestratorV2Error>;
@@ -18048,6 +18053,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             (cause) => new OrchestratorProjectionError({ threadId: input.threadId, cause }),
           ),
         ),
+    getThreadOutline: Effect.fn("OrchestratorV2.getThreadOutline")(function (input) {
+      return projectionStore
+        .getThreadOutline(input)
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: input.threadId, cause }),
+          ),
+        );
+    }),
     searchThread: Effect.fn("OrchestratorV2.searchThread")(function (input) {
       return projectionStore
         .searchThread(input)
