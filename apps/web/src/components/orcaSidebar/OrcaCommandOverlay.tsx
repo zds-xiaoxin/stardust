@@ -219,19 +219,13 @@ export function OrcaCommandOverlay() {
 
   /**
    * Every page in the main column has the same header, one 44px row on the top row's line: the
-   * title, the page's own actions, and a close button on the right (Esc does the same). Pages
-   * whose list sits in a centred column keep their title over it; the skills list is as wide as
-   * its page, so its title shares the one left line.
+   * title, the page's own actions, and a close button on the right (Esc does the same). It spans
+   * the page even where the list below sits in a centred column, so the actions stay in the
+   * top right corner, beside the window controls, on every width.
    */
-  const centeredPage =
-    activePanel.kind === "automations" ||
-    activePanel.kind === "team" ||
-    activePanel.kind === "inbox";
   const renderHeader = (title: string, subtitle: string | null, extra?: React.ReactNode) => (
     <div data-workdesk-page-header="" className="flex shrink-0 flex-col px-6">
-      <div
-        className={cn("flex h-11 w-full items-center gap-3", centeredPage && "mx-auto max-w-3xl")}
-      >
+      <div className="flex h-11 w-full items-center gap-3">
         <h1
           className={cn(
             "min-w-0 truncate font-semibold text-foreground",
@@ -259,7 +253,6 @@ export function OrcaCommandOverlay() {
           className={cn(
             "w-full pb-2 text-muted-foreground",
             automationsOpen ? "text-xs" : "text-[11px]",
-            centeredPage && "mx-auto max-w-3xl",
           )}
         >
           {subtitle}
