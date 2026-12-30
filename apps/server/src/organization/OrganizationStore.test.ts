@@ -96,3 +96,42 @@ it.effect("keeps a malformed organization file intact and returns a typed RPC fa
     ),
   ),
 );
+
+it.effect("keeps a picked avatar across restarts and clears it only when asked", () =>
+  Effect.gen(function* () {
+    const look = { shape: "drop", color: "violet" };
+    const open = <A, E>(run: (store: Store.OrganizationStore["Service"]) => Effect.Effect<A, E>) =>
+      Effect.gen(function* () {
+        return yield* run(yield* Store.OrganizationStore);
+      }).pipe(Effect.provide(Store.layer), Effect.scoped);
+    const bot = yield* open((store) =>
+      Effect.gen(function* () {
+        const first = (yield* store.getSnapshot).bots[1]!;
+        // Nobody picked anything: stored as before, without the field.
+        expect("look" in first).toBe(false);
+        yield* store.upsertBot({ ...first, look });
+        return first;
+      }),
+    );
+    yield* open((store) =>
+      Effect.gen(function* () {
+        const find = Effect.map(
+          store.getSnapshot,
+          (snapshot) => snapshot.bots.find((item) => item.id === bot.id)!,
+        );
+        expect((yield* find).look).toEqual(look);
+        // An older client never sends the field; its save must not erase the choice.
+        yield* store.upsertBot({ ...bot, name: "旧客户端改名" });
+        expect((yield* find).look).toEqual(look);
+        yield* store.upsertBot({ ...bot, look: null });
+        expect("look" in (yield* find)).toBe(false);
+      }),
+    );
+  }).pipe(
+    Effect.provide(
+      ServerConfig.layerTest(process.cwd(), { prefix: "stardust-org-look-" }).pipe(
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
+  ),
+);

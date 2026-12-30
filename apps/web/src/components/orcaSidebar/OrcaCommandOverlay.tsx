@@ -63,6 +63,7 @@ import { useOrgCommands } from "../../state/organization";
 import { toastManager } from "../ui/toast";
 import { ChiefDesk } from "../workdesk/ChiefDesk";
 import { OrcaBotEditorDialog } from "./OrcaBotEditorDialog";
+import { AssistantSettingsDialog } from "../workdesk/AssistantSettingsDialog";
 import { WorkdeskBriefing } from "../workdesk/WorkdeskBriefing";
 import { WorkdeskSkillsPage } from "../workdesk/WorkdeskSkillsPage";
 import { recencyMs, workThreadKey } from "../workdesk/workdeskLogic";
@@ -78,7 +79,7 @@ export function OrcaCommandOverlay() {
   const text = useUiText();
   const mascotStates = useAssistantMascotStates();
   const m = useMessages();
-  const { choose, name: displayName } = useWorkdeskCopy();
+  const { choose, name: displayName, text: copyText } = useWorkdeskCopy();
   const activePanel = useOrcaBotStore((state) => state.activePanel);
   const setActivePanel = useOrcaBotStore((state) => state.setActivePanel);
   const bots = useOrcaBotStore((state) => state.bots);
@@ -99,6 +100,7 @@ export function OrcaCommandOverlay() {
   const org = useOrgSnapshot();
   const openBotThread = useOpenBotThread();
   const [botFilterId, setBotFilterId] = useState<string>("all");
+  const [settingsBotId, setSettingsBotId] = useState<string | null>(null);
 
   const createLocalBot = useOrcaBotStore((state) => state.createBot);
   const orgCommands = useOrgCommands();
@@ -908,16 +910,17 @@ export function OrcaCommandOverlay() {
 
   const renderTeam = () => {
     const { chief, others } = sortBots(org.snapshot.bots);
+    const settingsBot = org.snapshot.bots.find((bot) => bot.id === settingsBotId);
     const botRow = (bot: OrgBot) => (
+      <div key={bot.id} className="flex items-center gap-2">
       <button
-        key={bot.id}
         type="button"
         data-workdesk-team-bot={bot.id}
         onClick={() => {
           setActivePanel(null);
           void openBotThread(bot);
         }}
-        className="flex h-12 w-full cursor-pointer items-center gap-3 rounded-[12px] px-3 text-left transition-colors hover:bg-accent/50 active:bg-accent/80"
+        className="flex h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-xl px-3 text-left transition-colors hover:bg-accent/50 active:bg-accent/80"
       >
         <AssistantAvatar bot={bot} state={mascotStates.get(bot.id)} size={34} />
         <span className="min-w-0 flex-1">
@@ -937,6 +940,16 @@ export function OrcaCommandOverlay() {
           {botShortState(bot, org.snapshot, nowMs, mascotStates.get(bot.id))}
         </span>
       </button>
+      <button
+        type="button"
+        data-workdesk-team-bot-settings={bot.id}
+        aria-label={`${copyText("Configure assistant")} ${displayName(bot)}`}
+        onClick={() => setSettingsBotId(bot.id)}
+        className="h-7 shrink-0 cursor-pointer rounded-lg border border-border/70 px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground active:bg-accent"
+      >
+        {copyText("Configure assistant")}
+      </button>
+      </div>
     );
     return (
       <>
@@ -959,6 +972,13 @@ export function OrcaCommandOverlay() {
             {others.map(botRow)}
           </div>
         </div>
+        {settingsBot ? (
+          <AssistantSettingsDialog
+            key={settingsBot.id}
+            bot={settingsBot}
+            onClose={() => setSettingsBotId(null)}
+          />
+        ) : null}
         {activePanel.kind === "team" && activePanel.create ? (
           <OrcaBotEditorDialog
             open

@@ -47,6 +47,7 @@ export function legacyBotToOrgBot(bot: OrcaBot, nowIso: string): OrgBot {
     name: bot.name,
     avatar: bot.avatar,
     accent: LEGACY_ACCENT[bot.accent] ?? "gray",
+    ...(bot.look ? { look: bot.look } : {}),
     isChief: bot.isChief === true,
     role: bot.role,
     soul: bot.soul,

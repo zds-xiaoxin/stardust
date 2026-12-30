@@ -1,3 +1,4 @@
+import type { OrgBotLook } from "@t3tools/contracts";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import {
@@ -30,6 +31,7 @@ export interface NewBotInput {
   readonly name: string;
   readonly avatar: string;
   readonly accent: BotAccent;
+  readonly look?: OrgBotLook | null;
   readonly role: string;
   readonly soul: string;
   readonly memory: string;
@@ -192,6 +194,7 @@ export const useOrcaBotStore = create<OrcaBotStoreState>()(
           name: input.name.trim() || "未命名 BOT",
           avatar: input.avatar.trim().slice(0, 2) || "B",
           accent: input.accent,
+          ...(input.look ? { look: input.look } : {}),
           primaryThreadKey: null,
           role: input.role.trim(),
           soul: input.soul.trim(),

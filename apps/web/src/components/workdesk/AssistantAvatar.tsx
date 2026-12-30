@@ -8,7 +8,9 @@ import { assistantMascotStates, type MascotState } from "./assistantMascotState"
 import { useBotThreadOwners } from "./useWorkdesk";
 import { SidebarAssistantAvatar } from "./SidebarAssistantAvatar";
 
-type BotIdentity = Pick<OrgBot, "id" | "isChief"> & { readonly name?: string | undefined };
+type BotIdentity = Pick<OrgBot, "id" | "isChief" | "look"> & {
+  readonly name?: string | undefined;
+};
 
 export function useAssistantMascotStates() {
   const { snapshot } = useOrgSnapshot();
@@ -28,7 +30,11 @@ interface AvatarProps {
 
 export function LiveAssistantAvatar(props: AvatarProps) {
   const states = useAssistantMascotStates();
-  return <AssistantAvatar {...props} state={states.get(props.bot.id)} />;
+  const { snapshot } = useOrgSnapshot();
+  // Some callers only know the chief's id; the picked look is on the stored Bot.
+  const look = props.bot.look ?? snapshot.bots.find((bot) => bot.id === props.bot.id)?.look;
+  const bot = look ? { ...props.bot, look } : props.bot;
+  return <AssistantAvatar {...props} bot={bot} state={states.get(bot.id)} />;
 }
 
 export function AssistantAvatar({

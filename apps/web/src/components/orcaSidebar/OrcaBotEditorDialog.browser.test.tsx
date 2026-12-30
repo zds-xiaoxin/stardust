@@ -246,3 +246,66 @@ it("keeps edits on cancellation and deletes only after explicit confirmation", a
   await vi.waitFor(() => expect(onDelete).toHaveBeenCalledTimes(1));
   expect(close).toHaveBeenCalledWith(false);
 });
+
+const picker = () => document.querySelector("[data-assistant-look-picker]");
+const faceShape = () =>
+  document.querySelector("[data-assistant-look] svg[data-shape]")!.getAttribute("data-shape");
+const changeAvatar = () => userEvent.click(page.getByRole("button", { name: "换头像" }));
+
+it("picks a shape and a colour in place and saves them with the other changes", async () => {
+  await using view = await editor();
+  expect(picker()).toBeNull();
+  const automatic = faceShape();
+  await changeAvatar();
+  const reset = page.getByRole("button", { name: "恢复默认" });
+  await expect.element(reset).toBeDisabled();
+  expect(picker()!.querySelectorAll('[role="radio"]')).toHaveLength(19 + 8);
+  await userEvent.click(page.getByRole("radio", { name: "水滴" }));
+  await userEvent.click(page.getByRole("radio", { name: "石墨" }));
+  expect(faceShape()).toBe("drop");
+  expect(automatic).not.toBe("drop");
+  await expect.element(reset).toBeEnabled();
+  await save();
+  const look = { shape: "drop", color: "graphite" };
+  expect(view.onSubmitOrg).toHaveBeenCalledWith({ look });
+  expect(view.onSubmit).toHaveBeenCalledWith({ ...local, look });
+});
+
+it("is picked with the keyboard, and going back to automatic sends nothing new", async () => {
+  await using view = await editor();
+  const automatic = faceShape();
+  await changeAvatar();
+  const radio = () => document.activeElement as HTMLElement;
+  picker()!.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')!.focus();
+  await userEvent.keyboard("{End}");
+  expect(radio().getAttribute("aria-label")).toBe("爱心");
+  expect(faceShape()).toBe("heart");
+  await userEvent.keyboard("{ArrowLeft}{ArrowUp}");
+  expect(radio().getAttribute("aria-checked")).toBe("true");
+  expect(faceShape()).not.toBe("heart");
+  await userEvent.click(page.getByRole("button", { name: "恢复默认" }));
+  expect(faceShape()).toBe(automatic);
+  await save();
+  expect(view.onSubmitOrg).not.toHaveBeenCalled();
+});
+
+it("sends null when a stored look is reset", async () => {
+  const onSubmitOrg = vi.fn();
+  await page.viewport(1200, 900);
+  using _style = styled();
+  await using _screen = await render(
+    <OrcaBotEditorDialog
+      open
+      onOpenChange={() => {}}
+      initialBot={{ id: "bot", createdAt: "2026-01-01T00:00:00.000Z", ...local } as never}
+      projects={[]}
+      onSubmit={vi.fn()}
+      orgBot={{ ...server, look: { shape: "drop", color: "blue" } } as never}
+      onSubmitOrg={onSubmitOrg}
+    />,
+  );
+  await changeAvatar();
+  await userEvent.click(page.getByRole("button", { name: "恢复默认" }));
+  await save();
+  expect(onSubmitOrg).toHaveBeenCalledWith({ look: null });
+});

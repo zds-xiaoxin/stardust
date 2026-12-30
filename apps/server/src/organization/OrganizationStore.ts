@@ -218,7 +218,14 @@ const make = Effect.fn("OrganizationStore.make")(function* (filename: string) {
       const updatedAt = yield* now;
       return yield* update((state) => {
         const existing = state.bots.find((candidate) => candidate.id === bot.id);
-        const updated = { ...bot, createdAt: existing?.createdAt ?? updatedAt, updatedAt };
+        const { look: sent, ...rest } = bot;
+        const look = sent === undefined ? existing?.look : sent;
+        const updated = {
+          ...rest,
+          ...(look ? { look } : {}),
+          createdAt: existing?.createdAt ?? updatedAt,
+          updatedAt,
+        };
         const bots = existing
           ? state.bots.map((candidate) => (candidate.id === bot.id ? updated : candidate))
           : [...state.bots, updated];
@@ -237,6 +244,7 @@ const make = Effect.fn("OrganizationStore.make")(function* (filename: string) {
             // Older builds kept only the texts the user edited; keep the seed's model, authority and budget.
             imported.set(bot.id, {
               ...bot,
+              ...(!bot.look && existing.look ? { look: existing.look } : {}),
               modelSelection: bot.modelSelection ?? existing.modelSelection,
               authority: bot.authority.trim() ? bot.authority : existing.authority,
               dailyBudgetUsd: bot.dailyBudgetUsd ?? existing.dailyBudgetUsd,

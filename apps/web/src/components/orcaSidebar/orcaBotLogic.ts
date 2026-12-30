@@ -1,3 +1,4 @@
+import type { OrgBotLook } from "@t3tools/contracts";
 import {
   scopedProjectKey,
   scopedThreadKey,
@@ -25,6 +26,8 @@ export interface OrcaBot {
   readonly name: string;
   readonly avatar: string;
   readonly accent: BotAccent;
+  /** The picked avatar; absent or null is the automatic one. */
+  readonly look?: OrgBotLook | null;
   readonly isChief?: boolean;
   readonly primaryThreadKey?: string | null;
   readonly role: string;

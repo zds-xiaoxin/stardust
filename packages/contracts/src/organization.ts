@@ -16,12 +16,24 @@ const IsoDate = Schema.String;
 export const OrgBotAccent = Schema.Literals(["violet", "blue", "orange", "green", "pink", "gray"]);
 export type OrgBotAccent = typeof OrgBotAccent.Type;
 
+/**
+ * The avatar the user picked. Plain strings, so an older build reads a shape or colour it does
+ * not know and draws its own default instead of rejecting the Bot.
+ */
+export const OrgBotLook = Schema.Struct({ shape: Id, color: Id });
+export type OrgBotLook = typeof OrgBotLook.Type;
+
 export const OrgBot = Schema.Struct({
   id: Id,
   name: ShortText,
   /** One character shown in the avatar. */
   avatar: ShortText,
   accent: OrgBotAccent,
+  /**
+   * Absent: the automatic look. On a save, absent keeps what the server has (older clients drop
+   * the field) and null goes back to automatic.
+   */
+  look: Schema.optionalKey(Schema.NullOr(OrgBotLook)),
   /** The chief plans and dispatches; every other Bot is a role under it. */
   isChief: Schema.Boolean,
   role: ShortText,

@@ -1,6 +1,9 @@
 import { commands } from "vite-plus/test/browser";
 import { expect, it } from "vite-plus/test";
 import { render } from "../../../test/render";
+import { useOrgSnapshotOverride } from "../../state/organization";
+import { sampleOrgSnapshot } from "../organization/orgFixtures";
+import { LiveAssistantAvatar } from "./AssistantAvatar";
 import { SidebarAssistantAvatar } from "./SidebarAssistantAvatar";
 
 const bot = { id: "bot-chief", name: "星尘总管家", isChief: true };
@@ -42,4 +45,37 @@ it("keeps the static thinking dots and waiting badge with reduced motion", async
   } finally {
     await commands.emulateMediaFeatures([]);
   }
+});
+
+it("gives a caller that only knows the chief's id the look that was picked", async () => {
+  const snapshot = sampleOrgSnapshot();
+  useOrgSnapshotOverride.setState({
+    snapshot: {
+      ...snapshot,
+      bots: snapshot.bots.map((item) =>
+        item.isChief ? { ...item, look: { shape: "heart", color: "rose" } } : item,
+      ),
+    },
+  });
+  try {
+    await using view = await render(
+      <LiveAssistantAvatar bot={{ id: "bot-chief", isChief: true }} />,
+      { router: false },
+    );
+    expect(view.container.querySelector("svg")!.getAttribute("data-shape")).toBe("heart");
+  } finally {
+    useOrgSnapshotOverride.setState({ snapshot: null });
+  }
+});
+
+it("moves a new shape the same way while it works", async () => {
+  await using view = await render(
+    <SidebarAssistantAvatar
+      bot={{ id: "custom", isChief: false, look: { shape: "drop", color: "blue" } }}
+      state="working"
+    />,
+    { router: false },
+  );
+  const pose = view.container.querySelector("[data-crew-pose]")!;
+  expect(pose.getAnimations().length).toBeGreaterThan(0);
 });

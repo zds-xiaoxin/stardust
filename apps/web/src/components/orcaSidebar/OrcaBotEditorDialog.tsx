@@ -2,11 +2,14 @@ import { useWorkdeskCopy } from "../workdesk/useWorkdeskCopy";
 import { readLocalApi } from "../../localApi";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { ModelSelection, OrgBot } from "@t3tools/contracts";
-import { ChevronRight } from "lucide-react";
+import type { ModelSelection, OrgBot, OrgBotLook } from "@t3tools/contracts";
+import { ChevronRight, PencilIcon } from "lucide-react";
 import { useState } from "react";
 import { OrgModelChip } from "../organization/OrgDispatch";
 import { AssistantAvatar } from "../workdesk/AssistantAvatar";
+import { lookColors } from "../workdesk/assistantLooks";
+import { AssistantLookPicker } from "../workdesk/AssistantLookPicker";
+import { sidebarAvatarAppearance } from "../workdesk/SidebarAssistantAvatar";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import {
@@ -21,6 +24,7 @@ import {
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { cn } from "../../lib/utils";
+import { lookCopy } from "../../i18n/assistantLookCopy";
 import type { BotAccent, OrcaBot } from "./orcaBotLogic";
 import type { NewBotInput } from "./orcaBotStore";
 
@@ -71,6 +75,8 @@ export type OrgBotSettingsPatch = Partial<
     readonly role: string;
     readonly soul: string;
     readonly memory: string;
+    /** null goes back to the automatic look. */
+    readonly look: OrgBotLook | null;
   }
 >;
 
@@ -115,6 +121,8 @@ export function OrcaBotEditorDialog({
       authority: orgBot?.authority ?? "",
       budgetText: orgBot?.dailyBudgetUsd == null ? "" : String(orgBot.dailyBudgetUsd),
       keywordsText: (initialBot?.keywords ?? []).join("，"),
+      // The server's copy wins even when it has none: another device may have reset it.
+      look: (orgBot ? orgBot.look : initialBot?.look) ?? null,
     };
   });
   const [modelSelection, setModelSelection] = useState<ModelSelection | null>(start.modelSelection);
@@ -132,6 +140,15 @@ export function OrcaBotEditorDialog({
   const [keywordsText, setKeywordsText] = useState(start.keywordsText);
   const [projectKeys, setProjectKeys] = useState<string[]>([...(initialBot?.projectKeys ?? [])]);
   const [more, setMore] = useState(false);
+  const [look, setLook] = useState<OrgBotLook | null>(start.look);
+  const [picking, setPicking] = useState(false);
+  const face = {
+    id: initialBot?.id ?? "",
+    isChief: orgBot?.isChief ?? initialBot?.isChief ?? false,
+    name,
+    ...(look ? { look } : {}),
+  };
+  const [shape, light] = sidebarAvatarAppearance(face);
 
   const liveProjects = projects.filter((project) => project.archivedAt == null);
   // Model, authority and budget live on the server: a new assistant sends them along.
@@ -156,7 +173,9 @@ export function OrcaBotEditorDialog({
     const budget = Number.parseFloat(budgetText);
     const dailyBudgetUsd = Number.isFinite(budget) && budget > 0 ? budget : null;
     // Both copies only take the fields that were edited; the rest stay exactly as each had them.
+    const lookChanged = look?.shape !== start.look?.shape || look?.color !== start.look?.color;
     const edited = {
+      ...(lookChanged ? { look } : {}),
       ...(name !== start.name ? { name: trimmedName } : {}),
       ...(role !== start.role ? { role } : {}),
       ...(soul !== start.soul ? { soul } : {}),
@@ -185,6 +204,7 @@ export function OrcaBotEditorDialog({
           memory,
           projectKeys,
           keywords,
+          ...(look ? { look } : {}),
         },
         { modelSelection, authority: authority.trim(), dailyBudgetUsd },
       );
@@ -229,10 +249,19 @@ export function OrcaBotEditorDialog({
           }}
         >
           <div className="flex items-center gap-3">
-            <AssistantAvatar
-              bot={{ id: initialBot?.id ?? "", isChief: orgBot?.isChief ?? false, name }}
-              size={36}
-            />
+            <button
+              type="button"
+              data-assistant-look=""
+              aria-label={choose(lookCopy.change[0], lookCopy.change[1])}
+              aria-expanded={picking}
+              onClick={() => setPicking((open) => !open)}
+              className="relative grid size-11 shrink-0 cursor-pointer place-items-center rounded-lg bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            >
+              <AssistantAvatar bot={face} size={34} />
+              <span className="absolute -right-1 -bottom-1 grid size-4 place-items-center rounded-full border border-border bg-popover text-muted-foreground">
+                <PencilIcon aria-hidden className="size-2.5" />
+              </span>
+            </button>
             <Input
               aria-label={choose("名称", "Name")}
               className="min-w-0 flex-1"
@@ -242,6 +271,15 @@ export function OrcaBotEditorDialog({
               autoFocus
             />
           </div>
+          {picking ? (
+            <AssistantLookPicker
+              shape={shape}
+              color={lookColors.find((item) => item.light === light)?.id ?? ""}
+              automatic={look === null}
+              onPick={setLook}
+              onReset={() => setLook(null)}
+            />
+          ) : null}
           <div className="space-y-1">
             <label htmlFor="assistant-role" className={label}>
               {choose("负责什么", "Responsibilities")}
