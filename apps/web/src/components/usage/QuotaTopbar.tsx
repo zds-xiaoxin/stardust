@@ -110,6 +110,17 @@ function NameTip({ account }: { readonly account: QuotaAccount }) {
 function fullName(account: QuotaAccount) {
   return account.title === account.label ? account.label : `${account.title} · ${account.label}`;
 }
+function antigravityNotice(account: QuotaAccount) {
+  if (account.driver !== "antigravity") return undefined;
+  const message = account.limits?.unavailable?.message;
+  if (!message || readUiLocale() !== "zh-CN") return message;
+  const version = message.match(/^Update Antigravity to ([\d.]+) or newer/);
+  if (version) return `请将 Antigravity 更新至 ${version[1]} 或更高版本以查看额度。`;
+  if (message.startsWith("Sign in with Google"))
+    return "请先登录 Google 账号以查看 Antigravity 额度。";
+  return "无法读取 Antigravity 额度，请刷新服务状态后重试。";
+}
+
 function stateLabel(state: ReturnType<typeof quotaState>["state"]) {
   return state === "unknown"
     ? copy("Quota unavailable")
@@ -318,7 +329,7 @@ function WorkdeskQuotaDetail({
             </div>
           );
         })}
-        {!windows.length ? <p>{copy("Quota unavailable")}</p> : null}
+        {!windows.length ? <p>{antigravityNotice(account) ?? copy("Quota unavailable")}</p> : null}
         {note ? <p className="text-xs text-muted-foreground">{note}</p> : null}
       </div>
       <div className="mb-2.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -1071,13 +1082,15 @@ export function QuotaTopbarView({
                                     ? copy("Cached.")
                                     : status.state === "reset"
                                       ? stateLabel(status.state)
-                                      : account.limits?.unavailable?.reason === "unsupported"
-                                        ? account.driver === "codex" && account.limits.externalUsage
-                                          ? copy(
-                                              "This ChatGPT connection does not expose quota readings.",
-                                            )
-                                          : copy("No quota interface for this channel")
-                                        : copy("No verified quota available")}
+                                      : (antigravityNotice(account) ??
+                                        (account.limits?.unavailable?.reason === "unsupported"
+                                          ? account.driver === "codex" &&
+                                            account.limits.externalUsage
+                                            ? copy(
+                                                "This ChatGPT connection does not expose quota readings.",
+                                              )
+                                            : copy("No quota interface for this channel")
+                                          : copy("No verified quota available")))}
                                 </small>
                               ) : null}
                             </span>

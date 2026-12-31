@@ -69,6 +69,7 @@ import {
 } from "../../orchestration-v2/Adapters/AntigravityAdapterV2.ts";
 import { makeAcpNativeLoggerFactory } from "@t3tools/provider-acp/server/nativeLogging";
 import { ProviderDriverError } from "../Errors.ts";
+import { makeAntigravityUsageProbe } from "../antigravityUsageLimits.ts";
 import { makeAntigravityProvider } from "../AntigravityProvider.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
@@ -523,7 +524,8 @@ export const AntigravityDriver: ProviderDriver<
     const authFlow: AntigravityAuth = yield* makeAntigravityAuth({
       instanceId,
       makeRuntime: makeDisposableRuntime,
-      onAuthenticated: publishCatalog,
+      onAuthenticated: (started, runtime) =>
+        provider.onSignedIn.pipe(Effect.andThen(publishCatalog(started, runtime))),
       onSignedOut: Effect.suspend(() => provider.onSignedOut),
       usesBrowser: antigravityAuthUsesBrowser(auth.authMethod),
       codeLogin,
@@ -568,8 +570,15 @@ export const AntigravityDriver: ProviderDriver<
       };
     });
 
+    const usage = yield* makeAntigravityUsageProbe({
+      profileDirectory,
+      authMethod: auth.authMethod,
+      environment: processEnvironment,
+      executable: installation.acquire(settings.binaryPath, processEnvironment),
+    });
     const provider = yield* makeAntigravityProvider(settings, {
       environment: processEnvironment,
+      probeUsage: usage.probe,
       stampIdentity: classifyModels,
       probe,
       auth: { type: auth.authMethod, label: antigravityAuthLabel(auth.authMethod) },
