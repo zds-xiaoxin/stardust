@@ -3,6 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
+import { CLAUDE_CODE_MODEL_ALIASES } from "../../claudeModelOptions.ts";
 import { CLAUDE_TASK_TOOLS_ENV, withClaudeTaskTools } from "./ClaudeTaskTools.ts";
 
 const FORWARDED_ENV = new Set([
@@ -49,6 +50,21 @@ const EXTRA_FLAGS = new Set(["thinking-display"]);
 const fail = (reason: string): never => {
   throw new Error(`Claude TUI prototype isolation: ${reason}. No SDK fallback was started.`);
 };
+
+function validateSettingsEnv(model: string | undefined, env: unknown) {
+  for (const [key, value] of Object.entries(env ?? {})) {
+    if (key === "ENABLE_TOOL_SEARCH") continue;
+    // The adapter pins a custom alias to itself. Never let that pin redirect the selected model.
+    if (
+      model &&
+      CLAUDE_CODE_MODEL_ALIASES.has(model) &&
+      value === model &&
+      key === `ANTHROPIC_DEFAULT_${model.toUpperCase()}_MODEL`
+    )
+      continue;
+    fail("settings cannot override identity or authentication");
+  }
+}
 
 function within(root: string, path: string) {
   const relative = NodePath.relative(root, path);
@@ -146,9 +162,7 @@ export function isolateClaudeTerminalOptions(
   for (const key of Object.keys(settings)) {
     if (!SETTING_KEYS.has(key)) fail(`unsupported settings key ${key}`);
   }
-  for (const key of Object.keys(settings.env ?? {})) {
-    if (key !== "ENABLE_TOOL_SEARCH") fail("settings cannot override identity or authentication");
-  }
+  validateSettingsEnv(options.model, settings.env);
   for (const directory of options.additionalDirectories ?? []) {
     if (!within(root, real(directory))) fail("additional directories must stay in the sandbox");
   }
@@ -258,9 +272,7 @@ function isolateSelectedAccount(options: Options): Options {
   for (const key of Object.keys(settings)) {
     if (!SETTING_KEYS.has(key)) fail(`unsupported settings key ${key}`);
   }
-  for (const key of Object.keys(settings.env ?? {})) {
-    if (key !== "ENABLE_TOOL_SEARCH") fail("settings cannot override identity or authentication");
-  }
+  validateSettingsEnv(options.model, settings.env);
   for (const server of Object.values(options.mcpServers ?? {})) {
     if (server.type !== "http" && server.type !== "sse")
       fail("TUI currently supports HTTP/SSE MCP only");

@@ -17,7 +17,12 @@ import {
   type ClaudeModelCatalog,
 } from "./provider/ClaudeModelCatalog.ts";
 
-const CLAUDE_CODE_MODEL_ALIASES = new Set(["opus", "sonnet", "haiku", "fable"]);
+export const CLAUDE_CODE_MODEL_ALIASES: ReadonlySet<string> = new Set([
+  "opus",
+  "sonnet",
+  "haiku",
+  "fable",
+]);
 
 export interface CompiledClaudeModelSelection {
   readonly apiModelId: string;

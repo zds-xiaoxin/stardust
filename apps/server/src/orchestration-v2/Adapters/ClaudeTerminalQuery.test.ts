@@ -324,6 +324,7 @@ async function fixture(
     terminalSubagentContext?: string,
     terminalOnStop?: HookCallback,
     nativeResume = false,
+    chief = false,
   ) => {
     const input = prompts();
     const query = factory({
@@ -333,6 +334,15 @@ async function fixture(
       options: {
         ...(terminalSubagentContext === undefined ? {} : { terminalSubagentContext }),
         ...(terminalOnStop === undefined ? {} : { terminalOnStop }),
+        ...(chief
+          ? {
+              model: "opus",
+              settings: {
+                autoCompactWindow: 300000,
+                env: { ANTHROPIC_DEFAULT_OPUS_MODEL: "opus", ENABLE_TOOL_SEARCH: "true" },
+              },
+            }
+          : {}),
         cwd: NodePath.join(root, "workspace"),
         env: {
           CLAUDE_CONFIG_DIR: NodePath.join(root, "home/.claude"),
@@ -394,6 +404,30 @@ async function fixture(
 }
 
 describe("Claude terminal runtime (offline PTY fixture)", () => {
+  it.live("completes a terminal turn with the chief compact window and a pinned alias", () =>
+    Effect.promise(async () => {
+      const f = await fixture();
+      const { input, query } = f.open(false, undefined, undefined, false, true);
+      input.offer("CHIEF");
+      expect((await nextResult(query)).result).toMatchObject({
+        subtype: "success",
+        result: "DONE:CHIEF",
+      });
+      expect(f.spawns).toHaveLength(1);
+      const args = f.spawns[0]!.args!;
+      expect(args[args.indexOf("--model") + 1]).toBe("opus");
+      const settings = JSON.parse(
+        NodeFS.readFileSync(args[args.indexOf("--settings") + 1]!, "utf8"),
+      );
+      expect(settings.autoCompactWindow).toBe(300000);
+      expect(settings.env).toEqual({
+        ANTHROPIC_DEFAULT_OPUS_MODEL: "opus",
+        ENABLE_TOOL_SEARCH: "true",
+      });
+      query.close();
+    }),
+  );
+
   it.live("continues only after explicit trust and the selection redraw", () =>
     Effect.promise(async () => {
       const f = await fixture("consent");

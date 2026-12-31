@@ -75,6 +75,29 @@ describe("Claude terminal account isolation", () => {
     expect(input.env.HOME).toBe(NodeOS.homedir());
   });
 
+  it("allows only exact alias pins for the selected model in either isolation mode", () => {
+    const { root, options } = fixture();
+    for (const sandbox of [root, undefined]) {
+      for (const model of ["opus", "sonnet", "haiku", "fable"]) {
+        const settings = { env: { [`ANTHROPIC_DEFAULT_${model.toUpperCase()}_MODEL`]: model } };
+        expect(
+          isolateClaudeTerminalOptions(sandbox, { ...options, model, settings }).settings,
+        ).toMatchObject(settings);
+      }
+      for (const env of [
+        { ANTHROPIC_DEFAULT_OPUS_MODEL: "sonnet" },
+        { ANTHROPIC_DEFAULT_SONNET_MODEL: "sonnet" },
+        { ANTHROPIC_DEFAULT_OTHER_MODEL: "other" },
+        { ANTHROPIC_API_KEY: "denied" },
+        { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "300000" },
+      ]) {
+        expect(() =>
+          isolateClaudeTerminalOptions(sandbox, { ...options, model: "opus", settings: { env } }),
+        ).toThrow(/identity or authentication/);
+      }
+    }
+  });
+
   it("refuses default and aliased accounts before launching the daily TUI", () => {
     const { root, options } = fixture();
     expect(() => isolateClaudeTerminalOptions(undefined, { ...options, env: {} })).toThrow(
