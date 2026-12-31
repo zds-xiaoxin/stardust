@@ -114,3 +114,40 @@ html[data-workbench="orca"]
   width: 26px;
   flex-shrink: 0;
 }
+
+/* The open line is marked aria-current for screen readers. Its fill stays the sidebar's own, not
+   the theme's current-page card. A subtask line draws it apart from the branch guide instead. */
+html[data-workbench="orca"]
+  [data-slot="sidebar-inner"]
+  [data-workdesk-sidebar]
+  :is(
+    [data-workdesk-row],
+    [data-workdesk-child],
+    [data-workdesk-inbox-entry]
+  )[aria-current="page"] {
+  background: transparent;
+  box-shadow: none;
+}
+html[data-workbench="orca"]
+  [data-slot="sidebar-inner"]
+  [data-workdesk-sidebar]
+  [data-workdesk-inbox-entry]:not([data-workdesk-row])[aria-current="page"] {
+  background: var(--workdesk-sidebar-selected);
+}
+html[data-workbench="orca"][data-interface-style="macos"]
+  [data-slot="sidebar-inner"]
+  [data-workdesk-sidebar]
+  :is([data-workdesk-row], [data-workdesk-inbox-entry])[aria-current="page"] {
+  background: var(--liquid-selection);
+}
+[data-workdesk-child-fill] {
+  position: absolute;
+  inset-block: 2px;
+  inset-inline: 44px 0;
+  z-index: -1;
+  border-radius: 8px;
+  background: var(--workdesk-sidebar-selected);
+}
+html[data-interface-style="macos"] [data-workdesk-child-fill] {
+  background: var(--liquid-selection);
+}

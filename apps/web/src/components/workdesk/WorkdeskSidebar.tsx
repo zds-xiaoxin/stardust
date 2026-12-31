@@ -142,6 +142,14 @@ import {
 } from "./workdeskSidebarLogic";
 import { useAssistantMascotStates } from "./AssistantAvatar";
 import { SidebarAssistantAvatar } from "./SidebarAssistantAvatar";
+import {
+  ALL_TASKS_SLOT,
+  assistantSlot,
+  childSlot,
+  pickSidebarSelection,
+  type SidebarOpen,
+  type SidebarSlot,
+} from "./sidebarSelection";
 import "./workdeskGrid.css";
 import { StarActivity } from "../StarActivity";
 import { behindWork, recentlyDone } from "./assistantMascotState";
@@ -271,6 +279,7 @@ const WorkdeskThreadRow = memo(function WorkdeskThreadRow({
           data-judgment-current={(judgment && judgment.id === shownJudgmentId) || undefined}
           aria-label={judgment?.title}
           data-active={isCurrent ? "true" : undefined}
+          aria-current={isCurrent ? "page" : undefined}
           data-stale={stale ? "true" : undefined}
           data-focus-row={status !== null ? "" : undefined}
           data-busy={busy || undefined}
@@ -388,9 +397,11 @@ const WorkdeskThreadRow = memo(function WorkdeskThreadRow({
                 type="button"
                 data-workdesk-child={key}
                 data-active={activeThreadKey === key ? "true" : undefined}
+                aria-current={activeThreadKey === key ? "page" : undefined}
                 onClick={() => openThreadRef(child.environmentId, child.id)}
-                className="relative flex h-7 w-full cursor-pointer items-center gap-2 rounded-lg text-left hover:bg-sidebar-row-hover"
+                className="relative isolate flex h-7 w-full cursor-pointer items-center gap-2 rounded-lg text-left hover:bg-sidebar-row-hover"
               >
+                {activeThreadKey === key ? <span data-workdesk-child-fill="" aria-hidden /> : null}
                 {staleChild ? (
                   <span
                     data-workdesk-stale-dot=""
@@ -779,16 +790,28 @@ export function WorkdeskSidebar(_props: { readonly routeReveal: SidebarRouteReve
   };
   // The clicked row lights up in the same frame as the click; the conversation follows.
   const [pendingRow, setPendingRow] = useState<{
-    readonly threadId: string;
+    /** The clicked conversation's key, or the clicked assistant. */
+    readonly to: { readonly key: string } | { readonly botId: string };
     readonly from: string | null;
   } | null>(null);
-  const pendingThreadId =
+  // Once the conversation moved on, the click is history: coming back to where it was made must
+  // not light it again.
+  if (pendingRow !== null && pendingRow.from !== activeThreadKey) setPendingRow(null);
+  const pending =
     activePanel === null && pendingRow !== null && pendingRow.from === activeThreadKey
-      ? pendingRow.threadId
+      ? pendingRow.to
       : null;
   const openThreadRef = (environmentId: string | null, threadId: string) => {
     closeMobile();
-    setPendingRow({ threadId, from: activeThreadKey });
+    const clicked = threads.find(
+      (thread) =>
+        thread.id === threadId &&
+        (environmentId === null || thread.environmentId === environmentId),
+    );
+    setPendingRow({
+      to: { key: clicked ? workThreadKey(clicked) : threadId },
+      from: activeThreadKey,
+    });
     setActivePanel(null);
     navigationToken.current += 1;
     startTransition(() => openWorkThread(threadId, environmentId));
@@ -819,7 +842,7 @@ export function WorkdeskSidebar(_props: { readonly routeReveal: SidebarRouteReve
         return;
       }
       // Paint the selected assistant before mounting the next conversation.
-      setPendingRow({ threadId: `bot:${bot.id}`, from: activeThreadKey });
+      setPendingRow({ to: { botId: bot.id }, from: activeThreadKey });
       requestAnimationFrame(() =>
         setTimeout(() => {
           if (token !== navigationToken.current) return;
@@ -830,7 +853,7 @@ export function WorkdeskSidebar(_props: { readonly routeReveal: SidebarRouteReve
       );
       return;
     }
-    setPendingRow({ threadId: `bot:${bot.id}`, from: activeThreadKey });
+    setPendingRow({ to: { botId: bot.id }, from: activeThreadKey });
     setActivePanel(null);
     requestAnimationFrame(() =>
       setTimeout(() => {
@@ -954,17 +977,10 @@ export function WorkdeskSidebar(_props: { readonly routeReveal: SidebarRouteReve
   const renderRow = (
     row: WorkRow<EnvironmentThreadShell>,
     attention: boolean,
+    slotId: string,
     judgment?: JudgmentEntry,
   ) => {
-    const current =
-      activePanel?.kind === "chief" && !!viewedTask
-        ? viewedTask === (judgment?.itemId ?? row.item?.id)
-        : pendingThreadId !== null
-          ? pendingThreadId === row.thread.id
-          : activePanel === null &&
-            !goalActive &&
-            (activeThreadKey === row.key ||
-              row.children.some((child) => workThreadKey(child) === activeThreadKey));
+    const childPrefix = childSlot(slotId, "");
     return (
       <WorkdeskThreadRow
         key={row.key}
@@ -987,8 +1003,10 @@ export function WorkdeskSidebar(_props: { readonly routeReveal: SidebarRouteReve
         nowMs={nowMs}
         busy={[row.thread, ...row.children].some((thread) => working.has(workThreadKey(thread)))}
         working={expandedRows[row.key] ? working : NONE_WORKING}
-        current={current}
-        activeChildKey={current ? activeThreadKey : null}
+        current={selected === slotId}
+        activeChildKey={
+          selected?.startsWith(childPrefix) ? selected.slice(childPrefix.length) : null
+        }
         expanded={Boolean(expandedRows[row.key])}
         renaming={renaming?.key === row.key ? renaming : null}
         openThreadRef={attention ? openAttentionRow : openRow}
@@ -1046,17 +1064,22 @@ export function WorkdeskSidebar(_props: { readonly routeReveal: SidebarRouteReve
   );
   const completedGroups = onlyUnfinished ? groups.filter((group) => !group.unfinished.length) : [];
   const activeGroups = onlyUnfinished ? groups.filter((group) => group.unfinished.length) : groups;
-  const renderProject = (group: (typeof groups)[number]) => {
+  const projectView = (group: (typeof groups)[number]) => {
     const key = group.projectKey;
-    const rawTitle = projectTitleByKey.get(key);
-    const title = !rawTitle || rawTitle === "No project" ? uiText("Uncategorized") : rawTitle;
-    const newInProject = uiText("New conversation in {project}", { project: title });
     const completed = onlyUnfinished && group.unfinished.length === 0;
     const open = completed ? Boolean(completedOpen[key]) : (projectOpen[key] ?? true);
     const unfinished = onlyUnfinished && !completed;
     const eligible = unfinished ? group.unfinished : group.all;
     const showAll = Boolean(projectShowAll[key]);
     const shown = projectSidebarRows(eligible, showAll);
+    return { completed, open, eligible, showAll, shown };
+  };
+  const renderProject = (group: (typeof groups)[number]) => {
+    const key = group.projectKey;
+    const rawTitle = projectTitleByKey.get(key);
+    const title = !rawTitle || rawTitle === "No project" ? uiText("Uncategorized") : rawTitle;
+    const newInProject = uiText("New conversation in {project}", { project: title });
+    const { completed, open, eligible, showAll, shown } = projectView(group);
     const firstRows = projectSidebarRows(eligible, false);
     const extraRows = shown.slice(firstRows.length);
     const listedCount = open ? shown.length : group.all.length;
@@ -1106,10 +1129,10 @@ export function WorkdeskSidebar(_props: { readonly routeReveal: SidebarRouteReve
         </div>
         <WorkbenchDisclosure open={open} appear={switching}>
           <div className="flex flex-col">
-            {open ? firstRows.map((row) => renderRow(row, false)) : null}
+            {open ? firstRows.map((row) => renderRow(row, false, `project:${row.key}`)) : null}
             {open && extraRows.length > 0 ? (
               <div data-workdesk-project-overflow="">
-                {extraRows.map((row) => renderRow(row, false))}
+                {extraRows.map((row) => renderRow(row, false, `project:${row.key}`))}
               </div>
             ) : null}
             {open && eligible.length > PROJECT_THREAD_LIMIT ? (
@@ -1134,12 +1157,7 @@ export function WorkdeskSidebar(_props: { readonly routeReveal: SidebarRouteReve
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels DOM animations on rows that stopped working
   useLayoutEffect(settleSidebarMotion);
   const assistantRow = (bot: OrgBot) => {
-    const active =
-      activePanel?.kind === "chief"
-        ? activePanel.botId === bot.id
-        : pendingThreadId !== null
-          ? pendingThreadId === `bot:${bot.id}`
-          : currentBotId === bot.id && activePanel === null;
+    const active = selected === assistantSlot(bot.id);
     const mascot = mascotStates.get(bot.id);
     const busy = mascot === "working";
     const notice = mascot === "waiting" || mascot === "done" ? mascot : null;
@@ -1188,7 +1206,7 @@ export function WorkdeskSidebar(_props: { readonly routeReveal: SidebarRouteReve
               : deskText("刚完成", "Just finished")}
           </span>
         ) : null}
-        {active && activePanel?.kind === "chief" ? (
+        {activePanel?.kind === "chief" && activePanel.botId === bot.id ? (
           <LayoutGridIcon
             aria-hidden
             className="mr-2 size-3.5 shrink-0 text-sidebar-muted-foreground"
@@ -1226,19 +1244,84 @@ export function WorkdeskSidebar(_props: { readonly routeReveal: SidebarRouteReve
     (row) =>
       !inbox.occupied.has(row.key) && (!botOwners.has(row.key) || row.children.some(isWorking)),
   );
-  function inboxButton(entry: (typeof inbox.actions)[number], deferred = false) {
-    const { row, signal } = entry;
-    if (
-      !deferred &&
-      !entry.id.startsWith("failed:") &&
+  /** A waiting entry is drawn as its conversation's row when that row says the same thing. */
+  function inboxEntryRow({ id, row, signal }: (typeof inbox.actions)[number]) {
+    return !id.startsWith("failed:") &&
       row &&
       !botOwners.has(row.key) &&
       attentionStatus(row) &&
       (signal?.decision || signal?.threadId === row.thread.id) &&
-      inbox.actions.find((e) => e.row?.key === row.key)?.id === entry.id
-    ) {
-      return renderRow(row, true, signal?.decision ? entry : undefined);
-    }
+      inbox.actions.find((e) => e.row?.key === row.key)?.id === id
+      ? row
+      : null;
+  }
+  const rowSlot = (id: string, row: WorkRow<EnvironmentThreadShell>, itemId?: string | null) => ({
+    id,
+    rowKey: row.key,
+    childKeys: row.children.map(workThreadKey),
+    expanded: Boolean(expandedRows[row.key]),
+    itemId: itemId ?? row.item?.id ?? null,
+  });
+  const taskSlot = (id: string, itemId: string | null | undefined) => ({
+    id,
+    rowKey: null,
+    childKeys: [],
+    expanded: false,
+    itemId: itemId ?? null,
+  });
+  // The lines on screen, in the order they are drawn below.
+  const slots: SidebarSlot[] = [
+    ...(folds.more ? inbox.actions : inbox.actions.slice(0, 3)).map((entry) => {
+      const id = `waiting:${entry.id}`;
+      const row = inboxEntryRow(entry);
+      return row
+        ? rowSlot(id, row, entry.signal?.decision ? entry.itemId : null)
+        : taskSlot(id, entry.itemId);
+    }),
+    ...(folds.running ? visibleRunning : []).map((row) => rowSlot(`running:${row.key}`, row)),
+    ...(folds.later ? inbox.later : []).map((entry) =>
+      taskSlot(`later:${entry.id}`, entry.itemId),
+    ),
+    ...[...activeGroups, ...(completedGroupOpen ? completedGroups : [])].flatMap((group) => {
+      const view = projectView(group);
+      return view.open ? view.shown.map((row) => rowSlot(`project:${row.key}`, row)) : [];
+    }),
+  ];
+  const openKey = pending ? ("key" in pending ? pending.key : null) : activeThreadKey;
+  const openThread = openKey ? threads.find((t) => workThreadKey(t) === openKey) : undefined;
+  const sidebarOpen: SidebarOpen | null =
+    activePanel?.kind === "chief"
+      ? {
+          kind: "desk",
+          botId: activePanel.botId ?? null,
+          itemId: viewedTask,
+          all: activePanel.all === true,
+        }
+      : activePanel !== null
+        ? null
+        : pending && "botId" in pending
+          ? { kind: "assistant", botId: pending.botId }
+          : openKey && (pending || !goalActive)
+            ? {
+                kind: "thread",
+                key: openKey,
+                assignedBotId:
+                  openThread?.lineage?.assignedBotId ??
+                  org.snapshot.workItems.find((item) => item.threadId === openThread?.id)?.botId ??
+                  null,
+              }
+            : null;
+  const selected = pickSidebarSelection(sidebarOpen, {
+    assistants: new Set(org.snapshot.bots.map((bot) => bot.id)),
+    owners: botOwners,
+    rows: rows.map((row) => ({ key: row.key, childKeys: row.children.map(workThreadKey) })),
+    slots,
+  });
+  function inboxButton(entry: (typeof inbox.actions)[number], deferred = false) {
+    const { signal } = entry;
+    const slotId = `${deferred ? "later" : "waiting"}:${entry.id}`;
+    const row = deferred ? null : inboxEntryRow(entry);
+    if (row) return renderRow(row, true, slotId, signal?.decision ? entry : undefined);
     const decision = signal?.decision;
     const title = entry.itemId
       ? org.snapshot.workItems.find((w) => w.id === entry.itemId)?.title || entry.title
@@ -1248,11 +1331,8 @@ export function WorkdeskSidebar(_props: { readonly routeReveal: SidebarRouteReve
       <button
         key={entry.id}
         type="button"
-        data-active={
-          activePanel?.kind === "chief" && entry.itemId && entry.itemId === viewedTask
-            ? "true"
-            : undefined
-        }
+        data-active={selected === slotId ? "true" : undefined}
+        aria-current={selected === slotId ? "page" : undefined}
         data-workdesk-inbox-entry={entry.id}
         data-judgment-current={entry.id === shownJudgmentId || undefined}
         data-workdesk-judgment-row={decision ? entry.id : undefined}
@@ -1474,7 +1554,7 @@ export function WorkdeskSidebar(_props: { readonly routeReveal: SidebarRouteReve
             "running",
             uiText("Tasks in progress"),
             visibleRunning.length,
-            visibleRunning.map((row) => renderRow(row, true)),
+            visibleRunning.map((row) => renderRow(row, true, `running:${row.key}`)),
           )}
           {fold(
             "later",
@@ -1532,7 +1612,7 @@ export function WorkdeskSidebar(_props: { readonly routeReveal: SidebarRouteReve
           <button
             type="button"
             data-workdesk-all-tasks=""
-            aria-current={activePanel?.kind === "chief" && activePanel.all ? "page" : undefined}
+            aria-current={selected === ALL_TASKS_SLOT ? "page" : undefined}
             className="mt-3 flex h-9 w-full shrink-0 cursor-pointer items-center gap-2 rounded-lg px-2.5 text-left text-[13px] text-sidebar-muted-foreground hover:bg-sidebar-row-hover"
             onClick={() => openChiefItem()}
           >

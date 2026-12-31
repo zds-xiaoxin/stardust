@@ -290,8 +290,7 @@ html[data-workbench="orca"] [data-sidebar-state="expanded"] [data-sidebar-contro
     [data-workdesk-row-frame],
     [data-workdesk-child],
     [data-workdesk-inbox-entry]:not([data-workdesk-row])
-  )[data-active],
-  [data-workdesk-inbox-entry][data-judgment-current] {
+  )[data-active] {
     background: var(--workdesk-sidebar-selected);
   }
 
