@@ -11967,6 +11967,20 @@ describe("ClaudeAdapterV2 background wake turns", () => {
   );
 
   it.effect.each([
+    {
+      chief: true,
+      interactiveCli: true,
+      autoCompactWindow: "",
+      model: "claude-opus-5-5",
+      threshold: 267_000,
+    },
+    {
+      chief: true,
+      interactiveCli: true,
+      autoCompactWindow: "400000",
+      model: "claude-opus-5-5",
+      threshold: 367_000,
+    },
     { chief: true, autoCompactWindow: "", model: "claude-opus-5-5", threshold: 267_000 },
     { chief: true, autoCompactWindow: "400000", model: "claude-opus-5-5", threshold: 367_000 },
     { chief: true, autoCompactWindow: "", model: "claude-sonnet-4-6", threshold: undefined },
@@ -12089,6 +12103,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     "ignores stale snapshots after compaction and reports threshold $autoCompactWindow for $model",
     ({
       chief,
+      interactiveCli,
       autoCompactWindow,
       model,
       threshold,
@@ -12116,6 +12131,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           settings: {
             ...DEFAULT_CLAUDE_SETTINGS,
             autoCompactWindow,
+            interactiveCli: interactiveCli ?? false,
             homePath: home,
             launchArgs: launchArgs ?? "",
           },
@@ -12135,7 +12151,21 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           }),
         });
         yield* harness.runtime.startTurn(chief ? { ...turn, chiefConversation: true } : turn);
-        if (chief !== undefined) {
+        if (interactiveCli) {
+          const opened = harness.getOpenedOptions();
+          assert.equal(opened?.interactiveCli, true);
+          const isolated = isolateClaudeTerminalOptions(undefined, {
+            cwd: project,
+            env: { CLAUDE_CONFIG_DIR: NodeFS.realpathSync(home) },
+            ...(opened?.settings === undefined ? {} : { settings: opened.settings }),
+          });
+          const settings = isolated.settings as {
+            autoCompactWindow?: number;
+            env?: Record<string, string>;
+          };
+          assert.equal(settings.autoCompactWindow, Number(autoCompactWindow || "300000"));
+          assert.equal(settings.env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW, undefined);
+        } else if (chief !== undefined) {
           const settings = harness.getOpenedOptions()?.settings as { env?: Record<string, string> };
           assert.equal(
             settings?.env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW,
