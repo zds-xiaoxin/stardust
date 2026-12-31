@@ -169,33 +169,75 @@ export function workspaceTrustKey(screen: string, cwd: string): "down" | "enter"
   return undefined;
 }
 
-export function startupDialogKey(screenTail: string): "down" | "enter" | undefined {
-  if (needsFolderTrust(screenTail)) return undefined;
+// Match the whole warning, not a pair of generic Yes/No labels in the scrollback.
+const BYPASS_TITLE = "WARNING:ClaudeCoderunninginBypassPermissionsmode";
+const BYPASS_NOTICE = [
+  "In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous commands.",
+  "This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be restored if damaged.",
+  "By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.",
+  "https://code.claude.com/docs/en/security",
+]
+  .join("")
+  .replace(/\s/g, "");
+const EXIT_SELECTED = "❯No,exitYes,Iaccept";
+const ACCEPT_SELECTED = "No,exit❯Yes,Iaccept";
+
+export function startupDialogKey(
+  screenTail: string,
+  fullAccess = false,
+  awaitingSelection = false,
+): "down" | "enter" | "accept" | "denied" | "unknown" | undefined {
   const flat = stripTerminalEscapes(screenTail).replace(/\s/g, "");
-  const confirmAt = Math.max(
-    flat.lastIndexOf("Entertoconfirm"),
-    flat.lastIndexOf("entertoconfirm"),
-  );
-  if (confirmAt < 0 || confirmAt < flat.length - 200) {
-    if (flat.slice(-600).includes("PressEntertocontinue")) return "enter";
-    if (
-      flat.lastIndexOf("Choosethetextstylethatlooksbestwithyourterminal") >
-        flat.lastIndexOf("Securitynotes:") &&
-      flat.includes("Darkmode") &&
-      flat.includes("Lightmode")
+  // Only a response to our arrow may omit the warning and footer. Never infer a
+  // selection from elapsed time, a stray cursor, or the old screen.
+  if (awaitingSelection && flat === ACCEPT_SELECTED) {
+    if (/\x1b\[[0-9;]*[JK]/.test(screenTail)) return "unknown";
+    return fullAccess ? "accept" : "denied";
+  }
+  if (!awaitingSelection && needsFolderTrust(screenTail)) return undefined;
+  const title = flat.lastIndexOf(BYPASS_TITLE);
+  if (title >= 0) {
+    if (!fullAccess) return "denied";
+    const body = flat.slice(title + BYPASS_TITLE.length);
+    const choices = body.startsWith(BYPASS_NOTICE) ? body.slice(BYPASS_NOTICE.length) : body;
+    const options = choices.replace(/Entertoconfirm·Esctocancel$/i, "");
+    if (options !== choices) {
+      if (options === ACCEPT_SELECTED) return "accept";
+      if (options === EXIT_SELECTED && !awaitingSelection) return "down";
+    }
+    return "unknown";
+  }
+  if (awaitingSelection) return "unknown";
+  // The only safe MCP default is the explicit refusal, never the highlighted server.
+  if (
+    /NewMCPserverfoundinthisproject:[\w.-]+UsethisMCPserver❯ContinuewithoutusingthisMCPserverEntertoconfirm·Esctocancel$/i.test(
+      flat,
     )
-      return "enter";
-    return undefined;
-  }
-  // A lower-case footer alone must never approve an unknown prompt.
-  if (flat.startsWith("entertoconfirm", confirmAt)) return undefined;
-  // Read the options next to the latest footer. Older dialogs can remain in the PTY buffer.
-  const label = flat.slice(0, confirmAt).match(/(Yes,Iaccept)(?:❯?No,exit)?$/)?.[1];
-  if (label !== undefined) {
-    const selectedAt = flat.lastIndexOf("❯");
-    return selectedAt >= 0 && flat.startsWith(`❯${label}`, selectedAt) ? "enter" : "down";
-  }
-  return "enter";
+  )
+    return "enter";
+  if (/entertoconfirm|esctocancel|y(?:es)?\/n(?:o)?\b/i.test(flat)) return "unknown";
+  if (
+    /Securitynotes:(?:1\.Claudecanmakemistakes\.[^❯]*Learnmore:https:\/\/code\.claude\.com\/docs\/en\/security)?PressEntertocontinue(?:…|\.\.\.)?$/.test(
+      flat,
+    )
+  )
+    return "enter";
+  const themeTitle = "Choosethetextstylethatlooksbestwithyourterminal";
+  const theme = flat.slice(flat.lastIndexOf(themeTitle));
+  if (
+    theme.startsWith(themeTitle) &&
+    /❯(?:1\.)?✔?(?:Auto\(matchterminal\))?Darkmode[^❯]*Lightmode/.test(theme) &&
+    (/Syntaxtheme:[\w-]+$/.test(theme) ||
+      theme.endsWith("↑/↓tonavigate·entertocontinue·ctrl+ttodisablehighlighting"))
+  )
+    return "enter";
+  if (
+    /press\[?enter|enterto(?:continue|accept|approve|allow)|❯(?!Try"|$)|yes,?iaccept|no,exit|[?？]$|是否|确认/i.test(
+      flat,
+    )
+  )
+    return "unknown";
+  return undefined;
 }
 
 function hookCommand(port: number, token: string, kind: HookKind) {

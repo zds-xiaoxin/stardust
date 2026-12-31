@@ -85,21 +85,77 @@ describe("startupDialogKey", () => {
     }
   });
 
-  it("confirms the current bypass dialog after the trust dialog's redraw", () => {
-    const bypass = [
-      "WARNING: Claude Code running in Bypass Permissions mode",
-      "❯ No, exit",
-      "  Yes, I accept",
-      "Enter to confirm · Esc to cancel",
-    ].join("\n");
-    const previousScreen = `${trustDialog("no")}\n No, exit\n❯ Yes, I trust this folder\n`;
-    expect(startupDialogKey(`${previousScreen}${bypass}`)).toBe("down");
-    expect(startupDialogKey(`${previousScreen}${bypass}\n No, exit\n❯ Yes, I accept`)).toBe(
-      "enter",
-    );
+  // Claude Code 2.1.355, 160x48 PTY. Cursor positioning and styling removed.
+  const bypass = `WARNING: Claude Code running in Bypass Permissions mode
+
+  In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous commands.
+  This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be restored if damaged.
+
+  By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.
+
+  https://code.claude.com/docs/en/security
+
+  ❯ No, exit
+    Yes, I accept
+
+  enter to confirm · esc to cancel`;
+  const redraw = "\n No, exit\n❯ Yes, I accept";
+
+  it("requires full access and the complete bypass warning for either footer spelling", () => {
+    for (const prompt of [
+      bypass,
+      bypass.replace("enter to confirm · esc", "Enter to confirm · Esc"),
+    ]) {
+      expect(startupDialogKey(prompt)).toBe("denied");
+      expect(startupDialogKey(prompt + redraw, false)).toBe("denied");
+      const previous = trustDialog("no") + "\n No, exit\n❯ Yes, I trust this folder\n";
+      expect(startupDialogKey(previous + prompt, true)).toBe("down");
+      expect(startupDialogKey(redraw, true, true)).toBe("accept");
+      expect(startupDialogKey(redraw, true)).toBe("unknown");
+      expect(startupDialogKey(prompt.replace("❯ No", "No").replace("Yes,", "❯ Yes,"), true)).toBe(
+        "accept",
+      );
+    }
   });
 
-  it("keeps the default of other dialogs", () => {
+  it("never accepts a stale warning, ambiguous choice or unrelated confirmation", () => {
+    for (const prompt of [
+      bypass.replace("❯", ""),
+      bypass.replace("Yes,", "❯ Yes,"),
+      bypass.replace("Bypass Permissions", "Other"),
+      bypass.replace("No, exit", "No, exit\nAnother option"),
+      bypass + "\nNew consent request" + redraw,
+      bypass + redraw + "\n❯ No, exit",
+      bypass + "\n❯ Yes, I accept",
+      "❯ No, exit\nYes, I accept\nEnter to confirm · Esc to cancel",
+      "Unknown\n❯ Yes\nenter to confirm",
+      "Allow access?",
+      "Unknown\nPress [Enter] to accept",
+      "Security notes:\nPress Enter to continue…\nDelete project? [y/N]",
+      "Choose the text style that looks best with your terminal\nDark mode\nLight mode\nUnknown\nEnter to confirm",
+      "New MCP server found in this project: example\n❯ Use this MCP server\nContinue without using this MCP server\nEnter to confirm · Esc to cancel",
+    ]) {
+      expect(startupDialogKey(prompt, true)).toBe("unknown");
+    }
+  });
+
+  it("recognizes the 2.1.355 theme screen and refuses stale or unrecognized prompts", () => {
+    const theme = [
+      "Choose the text style that looks best with your terminal",
+      "To change this later, run /theme",
+      "❯ ✔ Auto (match terminal)",
+      "Dark mode",
+      "Light mode",
+      "↑/↓ to navigate · enter to continue · ctrl+t to disable highlighting",
+    ].join("\n");
+    expect(startupDialogKey(theme)).toBe("enter");
+    expect(startupDialogKey(theme + "\nAllow access? (yes/no)")).toBe("unknown");
+    expect(startupDialogKey("Security notes:\nUnknown\nPress Enter to continue")).toBe("unknown");
+    expect(startupDialogKey(redraw + "\x1b[2J", true, true)).toBe("unknown");
+    expect(startupDialogKey(bypass, true, true)).toBe("unknown");
+  });
+
+  it("only skips the known MCP dialog when the refusal is selected", () => {
     const mcpDialog = [
       "New MCP server found in this project: xcodebuildmcp",
       "  Use this MCP server",
@@ -108,6 +164,7 @@ describe("startupDialogKey", () => {
     ].join("\n");
     expect(startupDialogKey(mcpDialog)).toBe("enter");
     expect(startupDialogKey(`${trustDialog("yes")}\n${mcpDialog}`)).toBe("enter");
+    expect(startupDialogKey(mcpDialog + "\n❯ Use this MCP server")).toBe("unknown");
   });
 
   it("ignores screens without a dialog", () => {

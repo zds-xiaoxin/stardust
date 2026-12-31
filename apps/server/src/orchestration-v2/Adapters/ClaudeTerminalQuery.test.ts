@@ -71,8 +71,15 @@ async function nextResult(query: ClaudeTerminalQueryRuntime) {
   }
 }
 
+interface StartupPrompt {
+  readonly screen: string;
+  readonly redraw?: string;
+  readonly fullAccess: boolean;
+  readonly permissionMode: "auto" | "default" | "bypassPermissions";
+}
+
 async function fixture(
-  failStart: boolean | "silent" | "consent" | "refuse" | "mismatch" = false,
+  failStart: boolean | "silent" | "consent" | "refuse" | "mismatch" | StartupPrompt = false,
   rejectSpawn = false,
   finishWithSteering = false,
 ) {
@@ -101,6 +108,7 @@ async function fixture(
   const unsubmitted = Promise.withResolvers<void>();
   const approvals: unknown[] = [];
   const keys: string[] = [];
+  const dialog = typeof failStart === "object" ? failStart : undefined;
   const trust = failStart === "consent" || failStart === "refuse" || failStart === "mismatch";
   let activeHook = "";
   const append = (row: object) =>
@@ -150,6 +158,7 @@ async function fixture(
             pid: 12345 + spawns.length,
             onData(listener) {
               dataListener = listener;
+              if (dialog) queueMicrotask(() => listener(dialog.screen));
               if (trust)
                 queueMicrotask(() =>
                   listener(
@@ -176,6 +185,15 @@ async function fixture(
               for (const listener of exitListeners) listener({ exitCode: 0, signal: null });
             },
             write(data) {
+              if (dialog) {
+                keys.push(String(data));
+                if (data === "\x1b[B" && dialog.redraw) dataListener?.(dialog.redraw);
+                if (data === "\r")
+                  enqueue(async () => {
+                    await hook("session-start");
+                  });
+                return;
+              }
               if (trust && keys.length < 2) {
                 keys.push(String(data));
                 if (data === "\x1b[B") dataListener?.("\nNo, exit\n❯ Yes, I trust this folder");
@@ -332,6 +350,13 @@ async function fixture(
       trackAgent,
       prompt: input,
       options: {
+        ...(dialog
+          ? {
+              terminalFullAccess: dialog.fullAccess,
+              permissionMode: dialog.permissionMode,
+              allowDangerouslySkipPermissions: true,
+            }
+          : {}),
         ...(terminalSubagentContext === undefined ? {} : { terminalSubagentContext }),
         ...(terminalOnStop === undefined ? {} : { terminalOnStop }),
         ...(chief
@@ -425,6 +450,73 @@ describe("Claude terminal runtime (offline PTY fixture)", () => {
         ENABLE_TOOL_SEARCH: "true",
       });
       query.close();
+    }),
+  );
+
+  const bypass: StartupPrompt = {
+    screen:
+      "WARNING: Claude Code running in Bypass Permissions mode\n❯ No, exit\nYes, I accept\nenter to confirm · esc to cancel",
+    redraw: "\r\x1b[2C No, exit\r\x1b[2C\x1b[1B❯\x1b[5GYes, I accept",
+    fullAccess: true,
+    permissionMode: "bypassPermissions",
+  };
+
+  it.live("sends exactly one arrow and confirms only the redrawn accept selection", () =>
+    Effect.promise(async () => {
+      const f = await fixture(bypass);
+      const { query } = f.open();
+      await vi.waitFor(() => expect(f.keys).toEqual(["\x1b[B", "\r"]), { timeout: 4000 });
+      await f.drain();
+      query.close();
+    }),
+  );
+
+  for (const [name, dialog, keys] of [
+    ["launch override", { ...bypass, fullAccess: false }, []],
+    ["auto", { ...bypass, permissionMode: "auto" }, []],
+    ["approval required", { ...bypass, permissionMode: "default" }, []],
+    [
+      "unknown prompt",
+      { ...bypass, screen: "Private prompt\n❯ Yes\nEnter to confirm · Esc to cancel" },
+      [],
+    ],
+    [
+      "changed dialog",
+      { ...bypass, redraw: "Private prompt\nNo, exit\n❯ Yes, I accept" },
+      ["\x1b[B"],
+    ],
+    ["exit still selected", { ...bypass, redraw: "❯ No, exit\nYes, I accept" }, ["\x1b[B"]],
+  ] as const) {
+    it.live("blocks unsafe startup without echoing the screen: " + name, () =>
+      Effect.promise(async () => {
+        const f = await fixture(dialog);
+        const { query } = f.open();
+        const denied = !dialog.fullAccess || dialog.permissionMode !== "bypassPermissions";
+        await expect(query.next()).rejects.toThrow(
+          denied
+            ? /^Claude Code 请求绕过权限检查[^\n]+$/
+            : /^无法确认 Claude Code 的启动提示[^\n]+$/,
+        );
+        expect(f.keys).toEqual(keys);
+        expect(f.spawns).toHaveLength(1);
+        expect(f.tracking.active).toBe(0);
+      }),
+    );
+  }
+
+  it.live("does not repeat the arrow or confirm when the selection never redraws", () =>
+    Effect.promise(async () => {
+      const f = await fixture({ ...bypass, redraw: "" });
+      const { query } = f.open();
+      await vi.waitFor(() => expect(f.keys).toEqual(["\x1b[B"]));
+      const now = Date.now;
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + 6_000);
+      try {
+        await expect(query.next()).rejects.toThrow(/^无法确认 Claude Code 的启动提示/);
+        expect(f.keys).toEqual(["\x1b[B"]);
+      } finally {
+        clock.mockRestore();
+      }
     }),
   );
 

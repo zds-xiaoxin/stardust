@@ -4078,6 +4078,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         yield* Queue.unbounded<
           Extract<ProviderAdapter.ProviderAdapterV2Event, { type: "provider_thread.updated" }>
         >();
+      let terminalFullAccess: boolean | undefined;
       let openedOptions: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined;
       const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
         instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
@@ -4108,6 +4109,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           open: (input) =>
             Effect.gen(function* () {
               openedOptions = input.options;
+              terminalFullAccess = input.terminalFullAccess;
               const processMessages =
                 options?.freshQueueOnReopen === true && processQueues.length > 0
                   ? yield* Queue.unbounded<SDKMessage>()
@@ -4293,6 +4295,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         planReceipts,
         providerThreadReceipts,
         getOpenedOptions: () => openedOptions,
+        getTerminalFullAccess: () => terminalFullAccess,
         terminalEvents,
         hasPendingBackgroundWork,
         until: changes.until,
@@ -6399,6 +6402,33 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     });
     return { ...input, appThread: { ...input.appThread, runtimeMode: "auto" as const } };
   };
+
+  it.effect("does not treat a bypass launch flag as full access in an Auto terminal", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarnessWithOptions({
+        settings: {
+          ...DEFAULT_CLAUDE_SETTINGS,
+          interactiveCli: true,
+          launchArgs: "--permission-mode bypassPermissions",
+        },
+      });
+      yield* harness.runtime.startTurn(autoTurnInput(harness, 1));
+      assert.equal(harness.getOpenedOptions()?.permissionMode, "bypassPermissions");
+      assert.equal(harness.getTerminalFullAccess(), false);
+      yield* harness.offerAndWait(turnOneResult);
+      yield* Queue.take(harness.terminalReceipts);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
 
   it.effect("says nothing about Auto when launch arguments ask Claude for another mode", () =>
     Effect.gen(function* () {
@@ -12154,6 +12184,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         if (interactiveCli) {
           const opened = harness.getOpenedOptions();
           assert.equal(opened?.interactiveCli, true);
+          assert.equal(harness.getTerminalFullAccess(), true);
           const isolated = isolateClaudeTerminalOptions(undefined, {
             cwd: project,
             env: { CLAUDE_CONFIG_DIR: NodeFS.realpathSync(home) },

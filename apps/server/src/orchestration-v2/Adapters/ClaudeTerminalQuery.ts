@@ -35,6 +35,7 @@ import { T3_CODE_COMPACT_INSTRUCTIONS } from "@t3tools/provider-core/server/orch
 import { isolateClaudeTerminalOptions } from "./ClaudeTerminalIsolation.ts";
 
 type ClaudeTerminalOptions = ClaudeQueryOptions & {
+  readonly terminalFullAccess?: boolean;
   readonly terminalSubagentContext?: string;
   readonly terminalOnStop?: HookCallback;
 };
@@ -89,6 +90,18 @@ class ClaudeTerminalStartupTimeout extends Schema.TaggedError<ClaudeTerminalStar
 }
 
 export const isClaudeTerminalStartupTimeout = Schema.is(ClaudeTerminalStartupTimeout);
+
+class ClaudeStartupDialogBlocked extends Schema.TaggedError<ClaudeStartupDialogBlocked>()(
+  "ClaudeStartupDialogBlocked",
+  { denied: Schema.Boolean },
+) {
+  override get message(): string {
+    return this.denied
+      ? "Claude Code 请求绕过权限检查，但当前会话未授权完全访问。已停止启动，请检查会话权限和启动参数。"
+      : "无法确认 Claude Code 的启动提示或当前选项，已停止启动。请在终端中运行 Claude Code，核对提示后重试。";
+  }
+}
+export const isClaudeStartupDialogBlocked = Schema.is(ClaudeStartupDialogBlocked);
 
 class ClaudeFolderTrustRequired extends Schema.TaggedError<ClaudeFolderTrustRequired>()(
   "ClaudeFolderTrustRequired",
@@ -732,22 +745,42 @@ class ClaudeTerminalQuery implements ClaudeTerminalQueryRuntime {
       });
     }
     if (next() !== "enter") throw new ClaudeFolderTrustRequired();
+    const consumed = this.#screenTotal;
     child.write("\r");
+    return consumed;
   }
 
   async #waitForStartup() {
     let lastKeyAt = 0;
+    let consumed = this.#screenTotal - this.#screen.length;
+    let awaitingSelection = false;
+    let bypassConfirmed = false;
+    const fullAccess =
+      this.#options.terminalFullAccess === true &&
+      this.#options.permissionMode === "bypassPermissions" &&
+      this.#options.allowDangerouslySkipPermissions === true;
     // Human decision time is separate from waiting for the startup hook.
     const wait = (confirmed: boolean) =>
       this.#waitFor<HookInput | "trust">("Claude to start", STARTUP_TIMEOUT_MS, () => {
         if (this.#sessionStart) return this.#sessionStart;
         const now = Date.now();
-        if (now - lastKeyAt > 1_000 && now - this.#lastOutputAt > 400) {
-          const screen = this.#screen.slice(-4_000);
-          if (needsFolderTrust(screen)) return confirmed ? undefined : "trust";
-          const key = startupDialogKey(screen);
+        if (awaitingSelection && now - lastKeyAt > 5_000)
+          throw new ClaudeStartupDialogBlocked({ denied: false });
+        const pending = this.#screenTotal - consumed;
+        if (pending > 0 && now - lastKeyAt > 1_000 && now - this.#lastOutputAt > 400) {
+          const screen = this.#screen.slice(-Math.min(pending, 4_000));
+          if (!awaitingSelection && needsFolderTrust(screen)) {
+            if (confirmed) throw new ClaudeFolderTrustRequired();
+            return "trust";
+          }
+          const key = startupDialogKey(screen, fullAccess, awaitingSelection);
+          if (key === "denied" || key === "unknown" || (key && bypassConfirmed))
+            throw new ClaudeStartupDialogBlocked({ denied: key === "denied" });
           if (key) {
+            consumed = this.#screenTotal;
             lastKeyAt = now;
+            bypassConfirmed = key === "accept";
+            awaitingSelection = key === "down";
             this.#process?.write(key === "down" ? "\x1b[B" : "\r");
           }
         }
@@ -755,7 +788,7 @@ class ClaudeTerminalQuery implements ClaudeTerminalQueryRuntime {
       });
     let started = await wait(false);
     if (started === "trust") {
-      await this.#confirmWorkspace();
+      consumed = await this.#confirmWorkspace();
       lastKeyAt = Date.now();
       started = await wait(true);
       if (started === "trust") throw new ClaudeFolderTrustRequired();
@@ -2406,7 +2439,9 @@ class ClaudeTerminalQuery implements ClaudeTerminalQueryRuntime {
     if (this.#closed) return;
     const detail = error instanceof Error ? error.message : String(error);
     this.#failure =
-      isClaudeTerminalStartupTimeout(error) || isClaudeFolderTrustRequired(error)
+      isClaudeTerminalStartupTimeout(error) ||
+      isClaudeFolderTrustRequired(error) ||
+      isClaudeStartupDialogBlocked(error)
         ? error
         : new Error(`${detail}\n${this.#screenTail()}`, { cause: error });
     this.#outboxWaiter?.();

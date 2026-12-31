@@ -2,6 +2,7 @@ import { noteStartupTimeout } from "../ProviderStartupHealth.ts";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import {
   isClaudeTerminalStartupTimeout,
+  isClaudeStartupDialogBlocked,
   isClaudeFolderTrustRequired,
   makeClaudeTerminalQueryFactory,
   type ClaudeTerminalQueryRuntime,
@@ -812,6 +813,7 @@ export type ClaudeAgentSdkQueryOptions = Omit<
 } & ClaudeAgentSdkThreadIdentity;
 
 export interface ClaudeAgentSdkQueryOpenInput {
+  readonly terminalFullAccess?: boolean;
   readonly resume?: true;
   readonly options: ClaudeAgentSdkQueryOptions;
   readonly threadId: ThreadId;
@@ -1064,6 +1066,8 @@ function claudeProcessExitFailure(
 ): { readonly message: string; readonly code: string } | undefined {
   const error = Cause.squash(cause);
   const original = isClaudeAgentSdkQueryRunnerError(error) ? error.cause : error;
+  if (isClaudeStartupDialogBlocked(original))
+    return { message: original.message, code: "claude_startup_dialog_blocked" };
   if (isClaudeFolderTrustRequired(original))
     return { message: original.message, code: "claude_folder_trust_required" };
   if (isClaudeTerminalStartupTimeout(original))
@@ -1932,6 +1936,7 @@ export const layerQueryRunner: Layer.Layer<
                   trackAgent: () => portDiscovery.trackAgent(),
                   options: {
                     ...queryOptions,
+                    terminalFullAccess: input.terminalFullAccess === true,
                     ...(terminalSubagentContext === undefined ? {} : { terminalSubagentContext }),
                     ...(terminalOnStop === undefined ? {} : { terminalOnStop }),
                     ...(mcpServers === undefined ? {} : { mcpServers }),
@@ -14107,15 +14112,26 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           });
           // This setting is fixed at process launch. Do not reuse a chief override in a normal turn.
           const maxTokens = claudeContextWindow(turnInput.modelSelection);
-          const compactWindow = adapterOptions.settings.autoCompactWindow ||
+          const compactWindow =
+            adapterOptions.settings.autoCompactWindow ||
             (turnInput.chiefConversation && (maxTokens === null || maxTokens > 300_000)
               ? "300000"
               : "");
-          const queryPolicyKey = claudeEffectiveQueryPolicyKey(
-            queryPolicy,
-            mcpOverrides,
-            turnInput.runtimePolicy.workspace,
-          ) + ":" + compactWindow;
+          // Launch flags and sandbox policies can request bypass even in another UI mode.
+          const terminalFullAccess =
+            adapterOptions.settings.interactiveCli === true &&
+            turnInput.runtimePolicy.runtimeMode === "full-access" &&
+            queryPolicy.permissionMode === "bypassPermissions";
+          const queryPolicyKey =
+            claudeEffectiveQueryPolicyKey(
+              queryPolicy,
+              mcpOverrides,
+              turnInput.runtimePolicy.workspace,
+            ) +
+            ":" +
+            compactWindow +
+            ":" +
+            terminalFullAccess;
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
           const existing = yield* Ref.get(queryContext);
           // Continuations drain existing output without prompting; retain the live process regardless of selection.
@@ -14346,6 +14362,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   threadId: turnInput.threadId,
                   providerSessionId: input.providerSessionId,
                   options: queryOptions,
+                  terminalFullAccess,
                   ...(turnInput.resume ? { resume: true } : {}),
                   onStartupPhase: reportStartupPhase,
                 })
