@@ -21,6 +21,7 @@ import {
   needsFolderTrust,
   workspaceTrustKey,
   startupDialogKey,
+  startupFrame,
   stripInvisibleCharacters,
   submittedPromptText,
   terminalInputText,
@@ -40,7 +41,8 @@ describe("startupDialogKey", () => {
   it("uses the current trust dialog after the theme and security introduction", () => {
     const introduction =
       "Choose the text style that looks best with your terminal\nDark mode\nLight mode\nSecurity notes:\nPress Enter to continue…\n";
-    expect(startupDialogKey(introduction)).toBe("enter");
+    expect(startupDialogKey(introduction)).toBeUndefined();
+    expect(startupDialogKey("Security notes:\nPress Enter to continue…")).toBe("enter");
     expect(
       startupDialogKey(
         `${introduction}❯ No, exit\nYes, I trust this folder\nEnter to confirm · Esc to cancel`,
@@ -107,13 +109,14 @@ describe("startupDialogKey", () => {
       bypass.replace("enter to confirm · esc", "Enter to confirm · Esc"),
     ]) {
       expect(startupDialogKey(prompt)).toBe("denied");
-      expect(startupDialogKey(prompt + redraw, false)).toBe("denied");
+      expect(startupDialogKey(prompt + redraw, false)).toBe("unknown");
       const previous = trustDialog("no") + "\n No, exit\n❯ Yes, I trust this folder\n";
-      expect(startupDialogKey(previous + prompt, true)).toBe("down");
+      expect(startupDialogKey(previous + prompt, true)).toBeUndefined();
+      expect(startupDialogKey(prompt, true)).toBe("down");
       expect(startupDialogKey(redraw, true, true)).toBe("accept");
-      expect(startupDialogKey(redraw, true)).toBe("unknown");
+      expect(startupDialogKey(redraw, true)).toBeUndefined();
       expect(startupDialogKey(prompt.replace("❯ No", "No").replace("Yes,", "❯ Yes,"), true)).toBe(
-        "accept",
+        "unknown",
       );
     }
   });
@@ -122,11 +125,14 @@ describe("startupDialogKey", () => {
     for (const prompt of [
       bypass.replace("❯", ""),
       bypass.replace("Yes,", "❯ Yes,"),
-      bypass.replace("Bypass Permissions", "Other"),
       bypass.replace("No, exit", "No, exit\nAnother option"),
       bypass + "\nNew consent request" + redraw,
       bypass + redraw + "\n❯ No, exit",
       bypass + "\n❯ Yes, I accept",
+    ])
+      expect(startupDialogKey(prompt, true)).toBe("unknown");
+    for (const prompt of [
+      bypass.replace("Bypass Permissions", "Other"),
       "❯ No, exit\nYes, I accept\nEnter to confirm · Esc to cancel",
       "Unknown\n❯ Yes\nenter to confirm",
       "Allow access?",
@@ -135,7 +141,7 @@ describe("startupDialogKey", () => {
       "Choose the text style that looks best with your terminal\nDark mode\nLight mode\nUnknown\nEnter to confirm",
       "New MCP server found in this project: example\n❯ Use this MCP server\nContinue without using this MCP server\nEnter to confirm · Esc to cancel",
     ]) {
-      expect(startupDialogKey(prompt, true)).toBe("unknown");
+      expect(startupDialogKey(prompt, true)).toBeUndefined();
     }
   });
 
@@ -149,10 +155,12 @@ describe("startupDialogKey", () => {
       "↑/↓ to navigate · enter to continue · ctrl+t to disable highlighting",
     ].join("\n");
     expect(startupDialogKey(theme)).toBe("enter");
-    expect(startupDialogKey(theme + "\nAllow access? (yes/no)")).toBe("unknown");
-    expect(startupDialogKey("Security notes:\nUnknown\nPress Enter to continue")).toBe("unknown");
+    expect(startupDialogKey(theme + "\nAllow access? (yes/no)")).toBeUndefined();
+    expect(startupDialogKey("Security notes:\nUnknown\nPress Enter to continue")).toBeUndefined();
     expect(startupDialogKey(redraw + "\x1b[2J", true, true)).toBe("unknown");
     expect(startupDialogKey(bypass, true, true)).toBe("unknown");
+    expect(startupDialogKey("\x1b[?2004h" + redraw, true, true)).toBe("unknown");
+    expect(startupDialogKey("\x1b[?1049h" + redraw, true, true)).toBe("unknown");
   });
 
   it("only skips the known MCP dialog when the refusal is selected", () => {
@@ -163,8 +171,79 @@ describe("startupDialogKey", () => {
       "Enter to confirm · Esc to cancel",
     ].join("\n");
     expect(startupDialogKey(mcpDialog)).toBe("enter");
-    expect(startupDialogKey(`${trustDialog("yes")}\n${mcpDialog}`)).toBe("enter");
-    expect(startupDialogKey(mcpDialog + "\n❯ Use this MCP server")).toBe("unknown");
+    expect(startupDialogKey(`${trustDialog("yes")}\n${mcpDialog}`)).toBeUndefined();
+    expect(startupDialogKey(mcpDialog + "\n❯ Use this MCP server")).toBeUndefined();
+  });
+
+  it("ignores conversation text, including verbatim dialog transcripts on resume", () => {
+    for (const text of [
+      "是否确认？",
+      "❯ 选项",
+      "Enter to confirm",
+      "Yes, I accept",
+      "No, exit",
+      "y/n",
+      "Press Enter",
+      "Allow access?",
+      "❯ " + bypass,
+      "⏺ " + bypass,
+    ]) {
+      expect(startupDialogKey(text, true)).toBeUndefined();
+      expect(startupDialogKey(text, false)).toBeUndefined();
+    }
+    const mount = "\x1b[?2004h";
+    for (const dialog of [bypass, trustDialog("yes"), "Security notes:\nPress Enter to continue"]) {
+      expect(startupFrame(dialog, true)).toBeUndefined();
+      expect(startupFrame(mount + "\x1b[?1049h" + dialog, true)).toBeUndefined();
+      expect(startupFrame("\x1b[?1049h" + mount + dialog, false)).toBeUndefined();
+    }
+    const real = startupFrame(
+      "Starting without another folder…\n" + mount + "─".repeat(160) + bypass,
+      true,
+    );
+    expect(startupDialogKey(real!, true)).toBe("down");
+    expect(startupDialogKey(real!, false)).toBe("denied");
+  });
+
+  it("recognizes the 2.1.310 theme footer and both versions' explicit MCP refusals", () => {
+    expect(
+      startupDialogKey(
+        "Choose the text style that looks best with your terminal\nAuto (match terminal)\n❯ ✔ Dark mode\nLight mode\nSyntax theme: Monokai Extended (ctrl+t to disable)",
+      ),
+    ).toBe("enter");
+    for (const footer of ["enter to confirm · esc to reject", "Enter to confirm · Esc to cancel"]) {
+      const mcp = [
+        "New MCP server found in this project: example",
+        "MCP servers may execute code or access system resources. All tool calls require approval. Learn more in the MCP documentation.",
+        "Use this MCP server",
+        "Use this and all future MCP servers in this project",
+        "❯ Continue without using this MCP server",
+        footer,
+      ].join("\n");
+      expect(startupDialogKey(mcp)).toBe("enter");
+      expect(
+        startupDialogKey(mcp.replace("❯ ", "").replace("Use this and", "❯ Use this and")),
+      ).toBeUndefined();
+    }
+  });
+
+  it("only declines an additional directory after its refusal is visibly selected", () => {
+    const add =
+      "Adding a new directory: /sandbox/other\nLearn more: https://code.claude.com/docs/en/permissions\nNo, start without it\nYes, add it\nenter to confirm · esc to exit";
+    expect(startupDialogKey(add)).toBeUndefined();
+    expect(startupDialogKey(add + "\n❯ No, start without it\nYes, add it")).toBe("enter");
+    expect(startupDialogKey(add + "\nNo, start without it\n❯ Yes, add it")).toBeUndefined();
+  });
+
+  it("requires the exact path and selection for the 2.1.355 folder prompt", () => {
+    const folder =
+      "Trust this folder?\n/sandbox/a b\nFiles here can run code without asking.\n❯ No, exit\nYes, I trust this folder\nenter to confirm · esc to cancel";
+    expect(workspaceTrustKey(folder, "/sandbox/a b")).toBe("down");
+    expect(workspaceTrustKey(folder, "/sandbox/ab")).toBeUndefined();
+    expect(workspaceTrustKey(folder.replace("a b", "a b "), "/sandbox/a b")).toBeUndefined();
+    expect(
+      workspaceTrustKey(folder + "\nNo, exit\n❯ Yes, I trust this folder", "/sandbox/a b"),
+    ).toBe("enter");
   });
 
   it("ignores screens without a dialog", () => {

@@ -136,6 +136,19 @@ export function permissionModeShown(output: string): PermissionMode | undefined 
   return shown?.mode;
 }
 
+// Claude Code 2.1.310 and 2.1.355 switch to the alternate screen before
+// painting the conversation, even if the SessionStart request is still in flight.
+// Never interpret anything after that switch as a startup dialog.
+export function startupFrame(output: string, resuming: boolean): string | undefined {
+  if (output.includes("\x1b[?1049h")) return undefined;
+  // Dialogs enable bracketed paste on mount. Ignore status lines left when a
+  // previous dialog unmounted. The security introduction redraws in place.
+  const mount = output.lastIndexOf("\x1b[?2004h");
+  if (mount >= 0) return output.slice(mount);
+  if (resuming && !output.includes("\x1b[1mSecurity notes:\x1b[22m")) return undefined;
+  return output;
+}
+
 // A folder-trust prompt is not a permission grant. Detect both CLI footer
 // spellings before responding to other onboarding screens still in the buffer.
 export function needsFolderTrust(screenTail: string) {
@@ -155,15 +168,20 @@ export function needsFolderTrust(screenTail: string) {
 // Require the complete workspace prompt and the current selection, even after consent.
 export function workspaceTrustKey(screen: string, cwd: string): "down" | "enter" | undefined {
   if (!needsFolderTrust(screen) || !cwd || /[\x00-\x1f\x7f]/u.test(cwd)) return undefined;
-  const plain = stripTerminalEscapes(screen)
-    .replace(/[\r\n]/g, "")
-    .replaceAll("Accessing workspace:", "Accessingworkspace:")
-    .replaceAll("Quick safety check:", "Quicksafetycheck:");
-  const scope = plain.slice(plain.lastIndexOf("Accessingworkspace:"));
-  if (!scope.startsWith("Accessingworkspace:" + cwd + "Quicksafetycheck:")) return undefined;
-  const current = scope
+  // Keep whitespace in the path intact. The CLI positions words in the
+  // surrounding labels with either spaces or cursor movements.
+  const scope = stripTerminalEscapes(screen).replace(/^(?:\x1b[78]|─|[\r\n])+/, "");
+  const title = scope.match(/^(?:Accessing ?workspace:|Trust ?this ?folder\?)[\r\n]*/)?.[0];
+  if (!title || !scope.startsWith(title + cwd)) return undefined;
+  const afterPath = scope.slice(title.length + cwd.length);
+  if (!/^[\r\n]/.test(afterPath)) return undefined;
+  const current = afterPath
     .replace(/\s/g, "")
     .replace(/(?:Enter|enter)toconfirm·(?:Esc|esc)tocancel$/, "");
+  const notice = title.startsWith("Trust")
+    ? "Filesherecanruncodewithoutasking."
+    : "Quicksafetycheck:";
+  if (!current.startsWith(notice)) return undefined;
   if (current.endsWith("❯No,exitYes,Itrustthisfolder")) return "down";
   if (current.endsWith("No,exit❯Yes,Itrustthisfolder")) return "enter";
   return undefined;
@@ -187,56 +205,49 @@ export function startupDialogKey(
   fullAccess = false,
   awaitingSelection = false,
 ): "down" | "enter" | "accept" | "denied" | "unknown" | undefined {
-  const flat = stripTerminalEscapes(screenTail).replace(/\s/g, "");
-  // Only a response to our arrow may omit the warning and footer. Never infer a
-  // selection from elapsed time, a stray cursor, or the old screen.
-  if (awaitingSelection && flat === ACCEPT_SELECTED) {
-    if (/\x1b\[[0-9;]*[JK]/.test(screenTail)) return "unknown";
+  const flat = stripTerminalEscapes(screenTail)
+    .replace(/\s/g, "")
+    .replace(/^(?:\x1b[78]|─)+/, "");
+  // Only an unambiguous redraw in response to our own arrow can grant consent.
+  if (awaitingSelection) {
+    if (/\x1b\[(?:[0-9;]*[JK]|\?(?:1049|2004)h)/.test(screenTail) || flat !== ACCEPT_SELECTED)
+      return "unknown";
     return fullAccess ? "accept" : "denied";
   }
-  if (!awaitingSelection && needsFolderTrust(screenTail)) return undefined;
-  const title = flat.lastIndexOf(BYPASS_TITLE);
-  if (title >= 0) {
-    if (!fullAccess) return "denied";
-    const body = flat.slice(title + BYPASS_TITLE.length);
-    const choices = body.startsWith(BYPASS_NOTICE) ? body.slice(BYPASS_NOTICE.length) : body;
+  if (flat.startsWith(BYPASS_TITLE + BYPASS_NOTICE)) {
+    const choices = flat.slice(BYPASS_TITLE.length + BYPASS_NOTICE.length);
     const options = choices.replace(/Entertoconfirm·Esctocancel$/i, "");
-    if (options !== choices) {
-      if (options === ACCEPT_SELECTED) return "accept";
-      if (options === EXIT_SELECTED && !awaitingSelection) return "down";
-    }
-    return "unknown";
+    if (options === choices || options !== EXIT_SELECTED) return "unknown";
+    return fullAccess ? "down" : "denied";
   }
-  if (awaitingSelection) return "unknown";
-  // The only safe MCP default is the explicit refusal, never the highlighted server.
+  // Only continue on an explicit refusal. The additional-directory selector
+  // initially has no cursor; wait for the CLI to redraw its default choice.
   if (
-    /NewMCPserverfoundinthisproject:[\w.-]+UsethisMCPserver❯ContinuewithoutusingthisMCPserverEntertoconfirm·Esctocancel$/i.test(
+    /^Addinganewdirectory:[^❯]+Learnmore:https:\/\/code\.claude\.com\/docs\/en\/permissionsNo,startwithoutitYes,additentertoconfirm·esctoexit❯No,startwithoutitYes,addit$/.test(
+      flat,
+    ) ||
+    /^NewMCPserverfoundinthisproject:[\w.-]+(?:MCPserversmayexecutecodeoraccesssystemresources\.Alltoolcallsrequireapproval\.LearnmoreintheMCPdocumentation\.)?UsethisMCPserver(?:UsethisandallfutureMCPserversinthisproject)?❯ContinuewithoutusingthisMCPserverEntertoconfirm·Escto(?:cancel|reject)$/i.test(
       flat,
     )
   )
     return "enter";
-  if (/entertoconfirm|esctocancel|y(?:es)?\/n(?:o)?\b/i.test(flat)) return "unknown";
   if (
-    /Securitynotes:(?:1\.Claudecanmakemistakes\.[^❯]*Learnmore:https:\/\/code\.claude\.com\/docs\/en\/security)?PressEntertocontinue(?:…|\.\.\.)?$/.test(
+    /^Securitynotes:(?:1\.Claudecanmakemistakes\.[^❯]*Learnmore:https:\/\/code\.claude\.com\/docs\/en\/security)?PressEntertocontinue(?:…|\.\.\.)?$/.test(
       flat,
     )
   )
     return "enter";
   const themeTitle = "Choosethetextstylethatlooksbestwithyourterminal";
-  const theme = flat.slice(flat.lastIndexOf(themeTitle));
   if (
-    theme.startsWith(themeTitle) &&
-    /❯(?:1\.)?✔?(?:Auto\(matchterminal\))?Darkmode[^❯]*Lightmode/.test(theme) &&
-    (/Syntaxtheme:[\w-]+$/.test(theme) ||
-      theme.endsWith("↑/↓tonavigate·entertocontinue·ctrl+ttodisablehighlighting"))
+    (flat.startsWith(themeTitle) || flat.startsWith("WelcometoClaudeCodev")) &&
+    flat.includes(themeTitle) &&
+    /❯(?:1\.)?✔?(?:Auto\(matchterminal\))?Darkmode[^❯]*Lightmode/.test(flat) &&
+    (/Syntaxtheme:[\w-]+(?:\(ctrl\+ttodisable\))?$/.test(flat) ||
+      flat.endsWith("↑/↓tonavigate·entertocontinue·ctrl+ttodisablehighlighting"))
   )
     return "enter";
-  if (
-    /press\[?enter|enterto(?:continue|accept|approve|allow)|❯(?!Try"|$)|yes,?iaccept|no,exit|[?？]$|是否|确认/i.test(
-      flat,
-    )
-  )
-    return "unknown";
+  // Ordinary output, untranslated notices and unrecognized prompts are inert.
+  // Wait for SessionStart or the existing startup deadline without guessing.
   return undefined;
 }
 

@@ -65,6 +65,7 @@ import {
   needsFolderTrust,
   workspaceTrustKey,
   startupDialogKey,
+  startupFrame,
   stripTerminalEscapes,
   submittedPromptText,
   terminalInputText,
@@ -85,7 +86,7 @@ class ClaudeTerminalStartupTimeout extends Schema.TaggedError<ClaudeTerminalStar
   {},
 ) {
   override get message(): string {
-    return `Claude Code 启动超时（${STARTUP_TIMEOUT_MS / 1000} 秒），未收到会话就绪通知。请检查终端启动提示和本地连接。`;
+    return `Claude Code did not report a ready session within ${STARTUP_TIMEOUT_MS / 1000} seconds. Check for startup prompts in the terminal and verify the local connection.`;
   }
 }
 
@@ -97,8 +98,8 @@ class ClaudeStartupDialogBlocked extends Schema.TaggedError<ClaudeStartupDialogB
 ) {
   override get message(): string {
     return this.denied
-      ? "Claude Code 请求绕过权限检查，但当前会话未授权完全访问。已停止启动，请检查会话权限和启动参数。"
-      : "无法确认 Claude Code 的启动提示或当前选项，已停止启动。请在终端中运行 Claude Code，核对提示后重试。";
+      ? "Claude Code requested bypass permissions without full access. Check the session permissions and launch arguments."
+      : "Could not verify the Claude Code startup selection. Run Claude Code in a terminal to review the prompt, then retry.";
   }
 }
 export const isClaudeStartupDialogBlocked = Schema.is(ClaudeStartupDialogBlocked);
@@ -108,7 +109,7 @@ class ClaudeFolderTrustRequired extends Schema.TaggedError<ClaudeFolderTrustRequ
   {},
 ) {
   override get message(): string {
-    return "Claude 需要确认项目目录。请先在 Claude 中核对并信任该目录，再继续任务。";
+    return "Claude Code requires workspace trust. Review the folder in Claude Code before retrying.";
   }
 }
 export const isClaudeFolderTrustRequired = Schema.is(ClaudeFolderTrustRequired);
@@ -665,6 +666,7 @@ class ClaudeTerminalQuery implements ClaudeTerminalQueryRuntime {
       throw new Error("Claude terminal session closed.");
     }
     this.#process = child;
+    const outputStart = this.#screenTotal;
     child.onData((data) => {
       if (this.#process !== child) return;
       this.#screen = (this.#screen + data).slice(-16_000);
@@ -683,17 +685,22 @@ class ClaudeTerminalQuery implements ClaudeTerminalQueryRuntime {
       this.#exitCode = exitCode;
       if (!this.#closed) this.#fail(new Error(`Claude exited with code ${exitCode}.`));
     });
-    await this.#waitForStartup();
+    await this.#waitForStartup(outputStart, Boolean(resumeSessionId ?? this.#options.resume));
   }
 
-  async #confirmWorkspace() {
+  async #confirmWorkspace(consumed: number) {
     const cwd = this.#options.cwd;
     const child = this.#process;
-    if (!cwd || !child || !workspaceTrustKey(this.#screen, cwd))
-      throw new ClaudeFolderTrustRequired();
+    const selection = () => {
+      const pending = this.#screenTotal - consumed;
+      if (!cwd || pending > this.#screen.length) return undefined;
+      const frame = startupFrame(this.#screen.slice(-pending), false);
+      return frame ? workspaceTrustKey(frame, cwd) : undefined;
+    };
+    if (!cwd || !child || !selection()) throw new ClaudeFolderTrustRequired();
     const identity = NodeFS.statSync(cwd);
-    const question = "是否允许 Claude 信任此项目目录？ " + cwd;
-    const consent = "信任此目录";
+    const question = "Allow Claude Code to trust this workspace? " + cwd;
+    const consent = "Trust this folder";
     const reply = await this.#decidePermission(
       {
         tool_name: "AskUserQuestion",
@@ -701,14 +708,18 @@ class ClaudeTerminalQuery implements ClaudeTerminalQueryRuntime {
         tool_input: {
           questions: [
             {
-              header: "目录信任",
+              header: "Workspace trust",
               question,
               multiSelect: false,
               options: [
-                { label: "暂不信任", description: "停止本次启动，不更改权限。" },
+                {
+                  label: "Do not trust",
+                  description: "Stop startup without changing permissions.",
+                },
                 {
                   label: consent,
-                  description: "Claude 会记住此目录，项目配置和钩子可以运行。请先核对路径。",
+                  description:
+                    "Check the path first. Claude Code will remember this folder and may run project settings and hooks.",
                 },
               ],
             },
@@ -733,7 +744,7 @@ class ClaudeTerminalQuery implements ClaudeTerminalQueryRuntime {
         !current.isDirectory()
       )
         throw new ClaudeFolderTrustRequired();
-      return workspaceTrustKey(this.#screen, cwd);
+      return selection();
     };
     if (next() === "down") {
       const mark = this.#screenTotal;
@@ -745,14 +756,15 @@ class ClaudeTerminalQuery implements ClaudeTerminalQueryRuntime {
       });
     }
     if (next() !== "enter") throw new ClaudeFolderTrustRequired();
-    const consumed = this.#screenTotal;
+    const mark = this.#screenTotal;
     child.write("\r");
-    return consumed;
+    return mark;
   }
 
-  async #waitForStartup() {
+  async #waitForStartup(outputStart: number, resuming: boolean) {
     let lastKeyAt = 0;
-    let consumed = this.#screenTotal - this.#screen.length;
+    let consumed = outputStart;
+    let inspected = outputStart;
     let awaitingSelection = false;
     let bypassConfirmed = false;
     const fullAccess =
@@ -767,8 +779,19 @@ class ClaudeTerminalQuery implements ClaudeTerminalQueryRuntime {
         if (awaitingSelection && now - lastKeyAt > 5_000)
           throw new ClaudeStartupDialogBlocked({ denied: false });
         const pending = this.#screenTotal - consumed;
-        if (pending > 0 && now - lastKeyAt > 1_000 && now - this.#lastOutputAt > 400) {
-          const screen = this.#screen.slice(-Math.min(pending, 4_000));
+        if (
+          this.#screenTotal > inspected &&
+          pending > 0 &&
+          now - lastKeyAt > 1_000 &&
+          now - this.#lastOutputAt > 400
+        ) {
+          inspected = this.#screenTotal;
+          // A suffix can lose the alternate-screen switch or a message prefix.
+          // Once truncated, no part of this output is safe to answer.
+          if (pending > this.#screen.length) return undefined;
+          const output = this.#screen.slice(-pending);
+          const screen = awaitingSelection ? output : startupFrame(output, resuming);
+          if (!screen) return undefined;
           if (!awaitingSelection && needsFolderTrust(screen)) {
             if (confirmed) throw new ClaudeFolderTrustRequired();
             return "trust";
@@ -788,7 +811,7 @@ class ClaudeTerminalQuery implements ClaudeTerminalQueryRuntime {
       });
     let started = await wait(false);
     if (started === "trust") {
-      consumed = await this.#confirmWorkspace();
+      consumed = await this.#confirmWorkspace(consumed);
       lastKeyAt = Date.now();
       started = await wait(true);
       if (started === "trust") throw new ClaudeFolderTrustRequired();

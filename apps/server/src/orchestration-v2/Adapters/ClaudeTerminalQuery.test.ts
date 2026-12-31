@@ -22,10 +22,12 @@ afterEach(() => {
 });
 
 function prompts() {
+  const ready = Promise.withResolvers<void>();
   const values: SDKUserMessage[] = [];
   let notify: (() => void) | undefined;
   let closed = false;
   return {
+    ready: ready.promise,
     offer(content: SDKUserMessage["message"]["content"]) {
       const uuid = crypto.randomUUID();
       values.push({
@@ -39,6 +41,7 @@ function prompts() {
       return uuid;
     },
     [Symbol.asyncIterator]() {
+      ready.resolve();
       return {
         async next(): Promise<IteratorResult<SDKUserMessage>> {
           for (;;) {
@@ -453,9 +456,22 @@ describe("Claude terminal runtime (offline PTY fixture)", () => {
     }),
   );
 
+  // Claude Code 2.1.355, 160x48 PTY. Cursor positioning and styling removed.
+  const warning = `WARNING: Claude Code running in Bypass Permissions mode
+
+  In Bypass Permissions mode, Claude Code will not ask for your approval before running potentially dangerous commands.
+  This mode should only be used in a sandboxed container/VM that has restricted internet access and can easily be restored if damaged.
+
+  By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.
+
+  https://code.claude.com/docs/en/security
+
+  ❯ No, exit
+    Yes, I accept
+
+  enter to confirm · esc to cancel`;
   const bypass: StartupPrompt = {
-    screen:
-      "WARNING: Claude Code running in Bypass Permissions mode\n❯ No, exit\nYes, I accept\nenter to confirm · esc to cancel",
+    screen: "\x1b[?2004h" + warning,
     redraw: "\r\x1b[2C No, exit\r\x1b[2C\x1b[1B❯\x1b[5GYes, I accept",
     fullAccess: true,
     permissionMode: "bypassPermissions",
@@ -476,11 +492,6 @@ describe("Claude terminal runtime (offline PTY fixture)", () => {
     ["auto", { ...bypass, permissionMode: "auto" }, []],
     ["approval required", { ...bypass, permissionMode: "default" }, []],
     [
-      "unknown prompt",
-      { ...bypass, screen: "Private prompt\n❯ Yes\nEnter to confirm · Esc to cancel" },
-      [],
-    ],
-    [
       "changed dialog",
       { ...bypass, redraw: "Private prompt\nNo, exit\n❯ Yes, I accept" },
       ["\x1b[B"],
@@ -494,12 +505,48 @@ describe("Claude terminal runtime (offline PTY fixture)", () => {
         const denied = !dialog.fullAccess || dialog.permissionMode !== "bypassPermissions";
         await expect(query.next()).rejects.toThrow(
           denied
-            ? /^Claude Code 请求绕过权限检查[^\n]+$/
-            : /^无法确认 Claude Code 的启动提示[^\n]+$/,
+            ? /^Claude Code requested bypass permissions[^\n]+$/
+            : /^Could not verify the Claude Code startup selection[^\n]+$/,
         );
         expect(f.keys).toEqual(keys);
         expect(f.spawns).toHaveLength(1);
         expect(f.tracking.active).toBe(0);
+      }),
+    );
+  }
+
+  for (const [name, screen] of [
+    ["verbatim warning", warning],
+    ["a question in the history", "\x1b[?2004h❯ 是否确认？"],
+    [
+      "a quoted folder prompt",
+      "\x1b[?2004h\x1b[?1049hTrust this folder?\n❯ No, exit\nYes, I trust this folder\nenter to confirm · esc to cancel",
+    ],
+    [
+      "alternate screen",
+      "\x1b[?2004h\x1b[?1049h" + "是否确认？❯ 选项 y/n".repeat(400) + bypass.screen,
+    ],
+    ["truncated history", "\x1b[?1049h" + "x".repeat(17000) + bypass.screen],
+    ["unknown prompt", "\x1b[?2004hPrivate prompt\n❯ Yes\nEnter to confirm · Esc to cancel"],
+  ] as const) {
+    it.live("waits for a late resume hook without typing into " + name, () =>
+      Effect.promise(async () => {
+        const f = await fixture({ ...bypass, screen });
+        const { query, input } = f.open(true);
+        await vi.waitFor(() => expect(f.spawns).toHaveLength(1));
+        const now = Date.now;
+        const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + 20_000);
+        try {
+          await vi.waitFor(() => expect(clock.mock.calls.length).toBeGreaterThan(4));
+          await f.hook("session-start");
+          await input.ready;
+          expect(f.keys).toEqual([]);
+          expect(f.approvals).toEqual([]);
+          expect(f.tracking.active).toBe(1);
+        } finally {
+          clock.mockRestore();
+          query.close();
+        }
       }),
     );
   }
@@ -512,7 +559,9 @@ describe("Claude terminal runtime (offline PTY fixture)", () => {
       const now = Date.now;
       const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + 6_000);
       try {
-        await expect(query.next()).rejects.toThrow(/^无法确认 Claude Code 的启动提示/);
+        await expect(query.next()).rejects.toThrow(
+          /^Could not verify the Claude Code startup selection/,
+        );
         expect(f.keys).toEqual(["\x1b[B"]);
       } finally {
         clock.mockRestore();
@@ -535,7 +584,7 @@ describe("Claude terminal runtime (offline PTY fixture)", () => {
       Effect.promise(async () => {
         const f = await fixture(mode);
         const { query } = f.open();
-        await expect(query.next()).rejects.toThrow(/Claude 需要确认项目目录/);
+        await expect(query.next()).rejects.toThrow(/Claude Code requires workspace trust/);
         expect(f.keys).toEqual([]);
         expect(f.approvals).toHaveLength(mode === "refuse" ? 1 : 0);
       }),
@@ -618,7 +667,7 @@ describe("Claude terminal runtime (offline PTY fixture)", () => {
         const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + 91_000);
         try {
           await expect(query.next()).rejects.toThrow(
-            /^Claude Code 启动超时（90 秒），未收到会话就绪通知。请检查终端启动提示和本地连接。$/,
+            /^Claude Code did not report a ready session within 90 seconds\.[^\n]+$/,
           );
           expect(f.spawns).toHaveLength(1);
         } finally {
