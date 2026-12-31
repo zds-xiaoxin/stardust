@@ -173,6 +173,18 @@ describe("startupDialogKey", () => {
     expect(startupDialogKey(frame, true)).toBe("down");
     expect(startupDialogKey(frame, false)).toBe("denied");
     expect(startupFrame("\x1b[?1049h" + windows, true)).toBeUndefined();
+    // A launch after one that was cut short prints this notice above the same warning.
+    const notice =
+      "Claude Code's fullscreen renderer didn't finish starting last time on this machine, so this launch is using the classic renderer. It will try fullscreen again next launch; /tui classic keeps the classic renderer.";
+    const mounted = "\x1b[?2004h\x1b[?2031h\x1b[?1004h";
+    const interrupted = startupFrame(windows.replace(mounted, mounted + notice), true)!;
+    expect(interrupted).toContain(notice);
+    expect(startupDialogKey(interrupted, true)).toBe("down");
+    expect(startupDialogKey(interrupted, false)).toBe("denied");
+    expect(startupDialogKey(interrupted.replace("fullscreen", "other"), true)).toBeUndefined();
+    const redraw = "\x1b[14;3H \x1b[1CNo, exit\x1b[15;3H❯\x1b[1CYes, I accept";
+    expect(startupDialogKey(redraw, true, true)).toBe("accept");
+    expect(startupDialogKey(notice + redraw, true, true)).toBe("unknown");
   });
 
   it("only skips the known MCP dialog when the refusal is selected", () => {

@@ -202,6 +202,10 @@ const BYPASS_NOTICE = [
 ]
   .join("")
   .replace(/\s/g, "");
+// Printed above the first dialog when the previous launch was cut short. Only this exact notice
+// may precede the warning.
+const RENDERER_NOTICE =
+  "ClaudeCode'sfullscreenrendererdidn'tfinishstartinglasttimeonthismachine,sothislaunchisusingtheclassicrenderer.Itwilltryfullscreenagainnextlaunch;/tuiclassickeepstheclassicrenderer.";
 const EXIT_SELECTED = "❯No,exitYes,Iaccept";
 const ACCEPT_SELECTED = "No,exit❯Yes,Iaccept";
 
@@ -210,9 +214,12 @@ export function startupDialogKey(
   fullAccess = false,
   awaitingSelection = false,
 ): "down" | "enter" | "accept" | "denied" | "unknown" | undefined {
-  const flat = stripTerminalEscapes(screenTail)
-    .replace(/\s/g, "")
-    .replace(/^(?:\x1b[78]|─)+/, "");
+  const compact = stripTerminalEscapes(screenTail).replace(/\s/g, "");
+  const flat = (
+    !awaitingSelection && compact.startsWith(RENDERER_NOTICE)
+      ? compact.slice(RENDERER_NOTICE.length)
+      : compact
+  ).replace(/^(?:\x1b[78]|─)+/, "");
   // Only an unambiguous redraw in response to our own arrow can grant consent.
   if (awaitingSelection) {
     if (/\x1b\[(?:[0-9;]*[JK]|\?(?:1049|2004)h)/.test(screenTail) || flat !== ACCEPT_SELECTED)
