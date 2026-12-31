@@ -14,9 +14,9 @@
 
 <p align="center">
   <a href="https://www.xiaoxin666.cn/stardust"><strong>产品官网与积木工坊</strong></a> ·
-  <a href="#download">下载 v1.3.1</a> ·
+  <a href="#download">下载 v1.4.0</a> ·
   <a href="https://github.com/zds-xiaoxin/stardust-legacy/releases">历史版本 / Older releases</a> ·
-  <a href="#release-highlights">v1.3.1</a> ·
+  <a href="#release-highlights">v1.4.0</a> ·
   <a href="#highlights">核心亮点</a> ·
   <a href="#workshop">星尘积木工坊</a> ·
   <a href="#updates-privacy">更新与隐私</a> ·
@@ -27,33 +27,19 @@
 
 <a id="release-highlights"></a>
 
-## v1.3.1：对总管家说一句话，事情有人接手
+## v1.4.0：聊天再长，也能很快找回你说过的话
 
-**[下载 macOS 版](https://github.com/zds-xiaoxin/stardust/releases/download/v1.3.1/Stardust-v1.3.1-macOS-arm64.zip)** · **[下载 Windows 版](https://github.com/zds-xiaoxin/stardust/releases/download/v1.3.1/Stardust-v1.3.1-Windows-x64.exe)** · [安装与升级说明](#download)
+**[下载 macOS 版](https://github.com/zds-xiaoxin/stardust/releases/download/v1.4.0/Stardust-v1.4.0-macOS-arm64.zip)** · **[下载 Windows 版](https://github.com/zds-xiaoxin/stardust/releases/download/v1.4.0/Stardust-v1.4.0-Windows-x64.exe)** · [安装与升级说明](#download)
 
-<p align="center"><a href="assets/community/v1.3.0/zh-delegate-still.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/community/v1.3.0/zh-delegate-still.png"><img src="assets/community/v1.3.0/zh-delegate.gif" alt="对总管家说让信息助手查一下，侧栏显示进行中，做完后给出结果" width="880"></picture></a></p>
+- **消息滚筒**：聊天右边滚一滚，翻看你发过的每条消息，点一下跳过去。按 ⌘⇧U（Windows 用 Ctrl+Shift+U）打开按天排好的清单，可以搜索。
+- **助手换头像**：每个助手自己选形状和颜色，随时恢复默认。
+- **职责先帮你写好**：新建助手后，星尘起草一份职责，你改一改就能用。老助手也能点一下让它写。
+- **总管家长聊省额度**：用大窗口的 Claude 模型时，聊得很长会自动整理前文。
+- **修好了**：Antigravity 额度重新显示；「同步历史」不再漏掉连着几条一样的消息；新装后第一次用终端模式，总管家能正常启动。
 
-<p align="center"><sub>真实界面截图，回复内容为演示数据。</sub></p>
+聊天左边的刻度条和「上一轮 / 下一轮」箭头不再保留，由消息滚筒代替。
 
-- **点名就派**：说「让信息助手查一下」，信息助手按自己的设定去做。
-- **谁在忙，看侧栏**：干活的助手和会话写着「进行中」，有新进展时小图标动一下。
-- 新安装默认开启助手模式；升级保留原设置，可在「设置 → 通用 → 助手模式」切换。
-
-### 派了什么，点开就看得到
-
-右侧列出子任务：总管家交代了什么、附带了哪些设定、助手回了什么。
-
-<p align="center"><a href="assets/community/v1.3.0/zh-subtask.png"><img src="assets/community/v1.3.0/zh-subtask.png" alt="右侧子任务面板显示交给信息助手的任务、设定和结果" width="880"></a></p>
-
-### 公众号封面和排版，做成一张结果卡
-
-把原稿交给能生图的总管家。核验通过后，可以采用、要求修改，或回看旧版。
-
-### 额度和图片，少操一份心
-
-额度剩两成时圆环变琥珀色。聊天图片在本机留缓存，原图移走后仍可查看，达到 1 GB 时先清最久没看的。
-
-[完整更新说明](docs/releases/1.3.1.md)
+[完整更新说明](docs/releases/1.4.0.md)
 
 ---
 
@@ -133,6 +119,32 @@
 
 <a id="earlier-releases"></a>
 
+## v1.3：对总管家说一句话，事情有人接手
+
+<p align="center"><a href="assets/community/v1.3.0/zh-delegate-still.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/community/v1.3.0/zh-delegate-still.png"><img src="assets/community/v1.3.0/zh-delegate.gif" alt="对总管家说让信息助手查一下，侧栏显示进行中，做完后给出结果" width="880"></picture></a></p>
+
+<p align="center"><sub>真实界面截图，回复内容为演示数据。</sub></p>
+
+- **点名就派**：说「让信息助手查一下」，信息助手按自己的设定去做。
+- **谁在忙，看侧栏**：干活的助手和会话写着「进行中」，有新进展时小图标动一下。
+- 新安装默认开启助手模式；升级保留原设置，可在「设置 → 通用 → 助手模式」切换。
+
+### 派了什么，点开就看得到
+
+右侧列出子任务：总管家交代了什么、附带了哪些设定、助手回了什么。
+
+<p align="center"><a href="assets/community/v1.3.0/zh-subtask.png"><img src="assets/community/v1.3.0/zh-subtask.png" alt="右侧子任务面板显示交给信息助手的任务、设定和结果" width="880"></a></p>
+
+### 公众号封面和排版，做成一张结果卡
+
+把原稿交给能生图的总管家。核验通过后，可以采用、要求修改，或回看旧版。
+
+### 额度和图片，少操一份心
+
+额度剩两成时圆环变琥珀色。聊天图片在本机留缓存，原图移走后仍可查看，达到 1 GB 时先清最久没看的。
+
+[1.3.1 更新说明](docs/releases/1.3.1.md)
+
 ## v1.2.9 应用内更新修复
 
 macOS 和 Windows 下载更新时会使用新的暂存目录，避免旧缓存被占用或无法清理时中断下载。
@@ -207,15 +219,16 @@ macOS 原生全屏时，星尘按窗口状态布置顶栏。Windows x64 的工�
 
 ## 下载与安装
 
-[macOS ARM64 ZIP](https://github.com/zds-xiaoxin/stardust/releases/download/v1.3.1/Stardust-v1.3.1-macOS-arm64.zip) · [Windows x64 Setup](https://github.com/zds-xiaoxin/stardust/releases/download/v1.3.1/Stardust-v1.3.1-Windows-x64.exe) · [GitHub Releases / SHA256SUMS.txt](https://github.com/zds-xiaoxin/stardust/releases/latest)
+[macOS ARM64 ZIP](https://github.com/zds-xiaoxin/stardust/releases/download/v1.4.0/Stardust-v1.4.0-macOS-arm64.zip) · [Windows x64 安装包](https://github.com/zds-xiaoxin/stardust/releases/download/v1.4.0/Stardust-v1.4.0-Windows-x64.exe) · [GitHub Releases / SHA256SUMS.txt](https://github.com/zds-xiaoxin/stardust/releases/latest)
 
 ### 从老版本升级
 
-- **Windows 所有旧版本**：请不要点应用里的更新，它可能关掉星尘却没装上新版。请下载 1.3.1 安装包，退出旧版后直接安装。从 1.2.10 这样升级，实测聊天和设置都在；更早的版本请先备份。如果已经点过，重新打开星尘就能继续用旧版。
+- **Windows 1.3.1**：在应用里更新。如果没成功，请下载 1.4.0 安装包，退出旧版后直接安装。
+- **Windows 1.3.0 及以前**：请不要点应用里的更新，它可能关掉星尘却没装上新版。请下载 1.4.0 安装包，退出旧版后直接安装。如果已经点过，重新打开星尘就能继续用旧版。
 - **1.2.7 及以后的 Mac 版**：在应用里更新。如果没成功，请重新下载安装包。
 - **1.2.6 及以前的 Mac 版**：应用里的更新装不上，请重新下载，退出旧版后替换「应用程序」里的星尘。
 
-升级前请备份。退回 1.2.10 后无法使用助手工作台，也可能读不到新版结果卡。
+升级前请备份。退回 1.3.1 时聊天和设置都在，但在 1.3.1 里改动任何一个助手后，自选头像会全部恢复默认。退回 1.2.10 后无法使用助手工作台，也可能读不到新版结果卡。
 
 ### macOS · Apple Silicon
 

@@ -14,9 +14,9 @@
 
 <p align="center">
   <a href="https://www.xiaoxin666.cn/stardust/en/"><strong>Website & Interactive Workshop</strong></a> ·
-  <a href="#download">Download v1.3.1</a> ·
+  <a href="#download">Download v1.4.0</a> ·
   <a href="https://github.com/zds-xiaoxin/stardust-legacy/releases">历史版本 / Older releases</a> ·
-  <a href="#release-highlights">v1.3.1</a> ·
+  <a href="#release-highlights">v1.4.0</a> ·
   <a href="#highlights">Highlights</a> ·
   <a href="#workshop">Stardust Kit</a> ·
   <a href="#updates-privacy">Updates & Privacy</a> ·
@@ -27,31 +27,19 @@
 
 <a id="release-highlights"></a>
 
-## v1.3.1: tell the chief once, and someone takes it on
+## v1.4.0: find anything you said, however long the chat
 
-**[Download for macOS](https://github.com/zds-xiaoxin/stardust/releases/download/v1.3.1/Stardust-v1.3.1-macOS-arm64.zip)** · **[Download for Windows](https://github.com/zds-xiaoxin/stardust/releases/download/v1.3.1/Stardust-v1.3.1-Windows-x64.exe)** · [Install and upgrade notes](#download)
+**[Download for macOS](https://github.com/zds-xiaoxin/stardust/releases/download/v1.4.0/Stardust-v1.4.0-macOS-arm64.zip)** · **[Download for Windows](https://github.com/zds-xiaoxin/stardust/releases/download/v1.4.0/Stardust-v1.4.0-Windows-x64.exe)** · [Install and upgrade notes](#download)
 
-<p align="center"><a href="assets/community/v1.3.0/en-chief.png"><img src="assets/community/v1.3.0/en-chief.png" alt="The Stardust chief and its assistants on Windows" width="880"></a></p>
+- **Message dial**: scroll at the right of a chat to look through every message you sent, then click to jump there. Press ⌘⇧U (Ctrl+Shift+U on Windows) for a searchable list grouped by day.
+- **Assistant avatars**: pick a shape and color for each assistant, or go back to the default at any time.
+- **Drafted responsibilities**: when you create an assistant, Stardust drafts its responsibilities for you to edit. Existing assistants can get a draft too.
+- **Longer chief chats for less**: with large-window Claude models, very long chats are condensed automatically.
+- **Fixed**: Antigravity limits show again, Sync History no longer misses repeated messages, and the chief starts normally the first time you use terminal mode on a new install.
 
-<p align="center"><sub>A real screenshot of the English interface on Windows.</sub></p>
+The message dial replaces the tick marks on the left of the chat and the previous and next turn arrows.
 
-- **Name an assistant**: ask the chief to have the research assistant look something up, and it works from its own instructions.
-- **See who is busy**: active assistants and chats say “Working”, and their icons move briefly on new progress.
-- Assistant mode is on for new installs. Upgrades keep your setting, under Settings → General.
-
-### Open a subtask to see what was handed over
-
-The right panel lists subtasks: what the chief asked, which instructions went with it, and what came back.
-
-### A result card for WeChat articles
-
-Give a draft to a chief with image generation for a cover and layout. Once it passes checks, accept it, ask for edits or revisit earlier versions.
-
-### Less to keep track of
-
-The quota ring turns amber at 20% remaining. Chat images are cached on your computer, so they stay viewable after the originals move. At 1 GB, the least recently viewed go first.
-
-[Full release notes](docs/releases/1.3.1.md)
+[Full release notes](docs/releases/1.4.0.md)
 
 ---
 
@@ -131,6 +119,30 @@ Try every engine live in the **[Stardust Interactive Workshop](https://www.xiaox
 
 <a id="earlier-releases"></a>
 
+## v1.3: tell the chief once, and someone takes it on
+
+<p align="center"><a href="assets/community/v1.3.0/en-chief.png"><img src="assets/community/v1.3.0/en-chief.png" alt="The Stardust chief and its assistants on Windows" width="880"></a></p>
+
+<p align="center"><sub>A real screenshot of the English interface on Windows.</sub></p>
+
+- **Name an assistant**: ask the chief to have the research assistant look something up, and it works from its own instructions.
+- **See who is busy**: active assistants and chats say “Working”, and their icons move briefly on new progress.
+- Assistant mode is on for new installs. Upgrades keep your setting, under Settings → General.
+
+### Open a subtask to see what was handed over
+
+The right panel lists subtasks: what the chief asked, which instructions went with it, and what came back.
+
+### A result card for WeChat articles
+
+Give a draft to a chief with image generation for a cover and layout. Once it passes checks, accept it, ask for edits or revisit earlier versions.
+
+### Less to keep track of
+
+The quota ring turns amber at 20% remaining. Chat images are cached on your computer, so they stay viewable after the originals move. At 1 GB, the least recently viewed go first.
+
+[1.3.1 release notes](docs/releases/1.3.1.md)
+
 ## In-app update fixes in v1.2.9
 
 macOS and Windows download updates into a fresh staging directory so a busy or unremovable cache does not interrupt the download.
@@ -205,15 +217,16 @@ When the install cannot self-update, the card links to the GitHub release instea
 
 ## Download & Install
 
-[macOS ARM64 ZIP](https://github.com/zds-xiaoxin/stardust/releases/download/v1.3.1/Stardust-v1.3.1-macOS-arm64.zip) · [Windows x64 Setup](https://github.com/zds-xiaoxin/stardust/releases/download/v1.3.1/Stardust-v1.3.1-Windows-x64.exe) · [GitHub Releases / SHA256SUMS.txt](https://github.com/zds-xiaoxin/stardust/releases/latest)
+[macOS ARM64 ZIP](https://github.com/zds-xiaoxin/stardust/releases/download/v1.4.0/Stardust-v1.4.0-macOS-arm64.zip) · [Windows x64 installer](https://github.com/zds-xiaoxin/stardust/releases/download/v1.4.0/Stardust-v1.4.0-Windows-x64.exe) · [GitHub Releases / SHA256SUMS.txt](https://github.com/zds-xiaoxin/stardust/releases/latest)
 
 ### Upgrading from an older version
 
-- **Any older Windows version**: don’t use the in-app update. It can close Stardust without installing the new version. Download the 1.3.1 installer, quit the old app and install over it. Chats and settings were kept in our test from 1.2.10; back up first if yours is older. If you already tried it, just open Stardust again to keep using the old version.
+- **Windows 1.3.1**: update inside the app. If that fails, download the 1.4.0 installer, quit the old app and install over it.
+- **Windows 1.3.0 or earlier**: don’t use the in-app update. It can close Stardust without installing the new version. Download the 1.4.0 installer, quit the old app and install over it. If you already tried it, just open Stardust again to keep using the old version.
 - **Mac 1.2.7 or later**: update inside the app. If that fails, download the installer again.
 - **Mac 1.2.6 or earlier**: the in-app update can’t install this version. Download it again, quit the old app and replace Stardust in Applications.
 
-Back up before upgrading. 1.2.10 lacks the workbench and may not read newer result cards if you go back.
+Back up before upgrading. If you go back to 1.3.1, chats and settings stay, but editing any assistant there resets every avatar you picked. 1.2.10 lacks the workbench and may not read newer result cards if you go back.
 
 ### macOS · Apple Silicon
 
