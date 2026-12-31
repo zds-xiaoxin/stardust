@@ -23,6 +23,7 @@ import {
   startupDialogKey,
   startupFrame,
   stripInvisibleCharacters,
+  stripTerminalEscapes,
   submittedPromptText,
   terminalInputText,
   transcriptRewoundTo,
@@ -161,6 +162,17 @@ describe("startupDialogKey", () => {
     expect(startupDialogKey(bypass, true, true)).toBe("unknown");
     expect(startupDialogKey("\x1b[?2004h" + redraw, true, true)).toBe("unknown");
     expect(startupDialogKey("\x1b[?1049h" + redraw, true, true)).toBe("unknown");
+  });
+
+  it("reads the bypass warning as Windows paints it, with a linked address", () => {
+    // Claude Code 2.1.358 through ConPTY. The link closes with ESC \\ instead of BEL.
+    const windows =
+      "\u001b[?2004h\u001b[?2031h\u001b[?1004h\u001b[?9001l\u001b[?25l\u001b[>0q\u001b[?u\u001b]7501;?\u0007\u001b[38;2;255;107;128m\r\n────\u001b[1m\u001b[3;3HWARNING:\u001b[1CClaude\u001b[1CCode\u001b[1Crunning\u001b[1Cin\u001b[1CBypass\u001b[1CPermissions\u001b[1Cmode\u001b[m\u001b[5;3HIn\u001b[1CBypass\u001b[1CPermissions\u001b[1Cmode,\u001b[1CClaude\u001b[1CCode\u001b[1Cwill\u001b[1Cnot\u001b[1Cask\u001b[1Cfor\u001b[1Cyour\u001b[1Capproval\u001b[1Cbefore\u001b[1Crunning\u001b[1Cpotentially\u001b[1Cdangerous\u001b[1Ccommands.\u001b[6;3HThis\u001b[1Cmode\u001b[1Cshould\u001b[1Conly\u001b[1Cbe\u001b[1Cused\u001b[1Cin\u001b[1Ca\u001b[1Csandboxed\u001b[1Ccontainer/VM\u001b[1Cthat\u001b[1Chas\u001b[1Crestricted\u001b[1Cinternet\u001b[1Caccess\u001b[1Cand\u001b[1Ccan\u001b[1Ceasily\u001b[1Cbe\u001b[1Crestored\u001b[1Cif\u001b[1Cdamaged.\u001b[8;3HBy\u001b[1Cproceeding,\u001b[1Cyou\u001b[1Caccept\u001b[1Call\u001b[1Cresponsibility\u001b[1Cfor\u001b[1Cactions\u001b[1Ctaken\u001b[1Cwhile\u001b[1Crunning\u001b[1Cin\u001b[1CBypass\u001b[1CPermissions\u001b[1Cmode.\u001b]8;id=u-1;https://code.claude.com/docs/en/security\u001b\\\u001b[10;3Hhttps://code.claude.com/docs/en/security\u001b[38;2;177;185;249m\u001b]8;;\u001b\\\u001b[12;3H❯\u001b[1CNo,\u001b[1Cexit\u001b[m\u001b[13;5HYes,\u001b[1CI\u001b[1Caccept\u001b[38;2;168;168;168m\u001b[15;3Henter\u001b[1Cto\u001b[1Cconfirm\u001b[1C·\u001b[1Cesc\u001b[1Cto\u001b[1Ccancel\u001b[m";
+    const frame = startupFrame(windows, false)!;
+    expect(stripTerminalEscapes(frame)).toContain("https://code.claude.com/docs/en/security");
+    expect(startupDialogKey(frame, true)).toBe("down");
+    expect(startupDialogKey(frame, false)).toBe("denied");
+    expect(startupFrame("\x1b[?1049h" + windows, true)).toBeUndefined();
   });
 
   it("only skips the known MCP dialog when the refusal is selected", () => {

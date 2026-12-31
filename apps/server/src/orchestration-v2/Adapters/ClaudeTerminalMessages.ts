@@ -98,8 +98,13 @@ export interface ClaudeTranscriptEntry {
   };
 }
 
+// An OSC string ends at its first terminator. Windows closes hyperlinks with ESC \, and
+// reading on to a later one would drop the linked text.
 export const stripTerminalEscapes = (text: string) =>
-  text.replace(/\x1b\[[0-9:;<=>?]*[ -/]*[@-~]|\x1b\][^\x07]*(\x07|\x1b\\)|\x1b[()][0-9A-B]/g, "");
+  text.replace(
+    /\x1b\[[0-9:;<=>?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[()][0-9A-B]/g,
+    "",
+  );
 
 /** What the footer shows for each mode Shift+Tab cycles through. */
 const PERMISSION_MODE_LABELS: ReadonlyArray<readonly [string, PermissionMode]> = [
