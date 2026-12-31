@@ -254,6 +254,31 @@ describe("quota topbar interactions", () => {
       .not.toMatchTextContent(/0%/);
   });
 
+  it("shows the required agy version in the quota list", async () => {
+    await page.viewport(1440, 900);
+    const fresh = accounts.map((account) =>
+      account.driver !== "antigravity"
+        ? account
+        : {
+            ...account,
+            limits: {
+              checkedAt: new Date(now).toISOString(),
+              windows: [],
+              unavailable: {
+                reason: "unsupported" as const,
+                message: "Update Antigravity to 1.5.22 or newer to see limits.",
+              },
+            },
+          },
+    );
+    await using screen = await render(<Harness fresh={fresh} />);
+    await screen.getByRole("button", { name: "View quotas" }).click();
+    await page.getByRole("button", { name: "All 5 sources" }).click();
+    await expect
+      .element(page.getByRole("group", { name: "Gemini · 1 quota" }))
+      .toMatchTextContent(/1\.5\.22/);
+  });
+
   it("chooses windows, orders pins, enforces four items, and retains a usable empty entry", async () => {
     await page.viewport(1440, 900);
     await using screen = await render(<Harness />);
@@ -631,29 +656,4 @@ it("keeps the failure label when a Codex usage probe fails", async () => {
   expect(screen.container.querySelector("[data-quota-id]")?.textContent).toContain(
     "Quota unavailable",
   );
-});
-
-it("shows the required agy version in the quota list", async () => {
-  await page.viewport(1440, 900);
-  const fresh = accounts.map((account) =>
-    account.driver !== "antigravity"
-      ? account
-      : {
-          ...account,
-          limits: {
-            checkedAt: new Date(now).toISOString(),
-            windows: [],
-            unavailable: {
-              reason: "unsupported" as const,
-              message: "Update Antigravity to 1.5.22 or newer to see limits.",
-            },
-          },
-        },
-  );
-  await using screen = await render(<Harness fresh={fresh} />);
-  await screen.getByRole("button", { name: "View quotas" }).click();
-  await page.getByRole("button", { name: "All 5 sources" }).click();
-  await expect
-    .element(page.getByRole("group", { name: "Gemini · 1 quota" }))
-    .toMatchTextContent(/1\.5\.22/);
 });
