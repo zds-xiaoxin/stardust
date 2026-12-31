@@ -2,6 +2,7 @@ import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 // @effect-diagnostics nodeBuiltinImport:off -- workflow fixtures use files and the fake Claude CLI uses Node streams
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
 
@@ -125,6 +126,7 @@ import {
   PROVIDER_RETRY_BUDGET_MS,
 } from "@t3tools/provider-core/server/failure";
 import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
+import { isolateClaudeTerminalOptions } from "./ClaudeTerminalIsolation.ts";
 import { rateLimitInfosFromHeaders } from "./ClaudeTerminalMessages.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
@@ -545,6 +547,36 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
       (options.settings as { env?: Record<string, string> }).env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW,
       "400000",
     );
+  });
+
+  it("starts an isolated terminal turn with an auto-compact window", () => {
+    const home = NodeFS.realpathSync(
+      NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "claude-auto-compact-")),
+    );
+    try {
+      const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        nativeThreadId: "native-terminal-auto-compact",
+        resume: false,
+        cwd: home,
+        settings: {
+          ...DEFAULT_CLAUDE_SETTINGS,
+          interactiveCli: true,
+          autoCompactWindow: "300000",
+        },
+      });
+      const isolated = isolateClaudeTerminalOptions(undefined, {
+        cwd: home,
+        env: { CLAUDE_CONFIG_DIR: home, PATH: "/usr/bin:/bin" },
+        ...(options.settings === undefined ? {} : { settings: options.settings }),
+      });
+      assert.equal(
+        (isolated.settings as { autoCompactWindow?: number }).autoCompactWindow,
+        300_000,
+      );
+    } finally {
+      NodeFS.rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it("sends a custom model named like a Claude Code alias to the API unchanged", () => {

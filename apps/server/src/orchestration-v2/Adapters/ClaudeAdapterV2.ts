@@ -2766,7 +2766,8 @@ export function makeClaudeQueryOptions(input: {
             ...compactQuerySettings?.env,
             ...aliasOverrideEnv,
             // Claude Code ranks this env var above the autoCompactWindow setting.
-            ...(autoCompactWindow === undefined
+            // Terminal isolation rejects it, so interactive runs rely on the setting.
+            ...(input.settings?.interactiveCli === true || autoCompactWindow === undefined
               ? {}
               : { CLAUDE_CODE_AUTO_COMPACT_WINDOW: autoCompactWindow }),
             ...(input.toolSearchOverride === undefined
